@@ -170,6 +170,7 @@
                   <th scope="col">Local / dívida</th>
                   <th scope="col">Compra</th>
                   <th scope="col">Valor total</th>
+                  <th scope="col">Pagamento</th>
                   <th scope="col">Parcelas</th>
                   <th scope="col">Próximo venc.</th>
                   <th scope="col">Situação</th>
@@ -179,7 +180,7 @@
               <tbody id="corpo-gastos">
                 <!-- Esqueleto inicial (nunca dados fictícios) -->
                 <tr>
-                  <td colspan="8">
+                  <td colspan="9">
                     <div class="carregando-painel" role="status" aria-label="Carregando gastos">
                       <span class="esqueleto-linha" style="width:85%"></span>
                       <span class="esqueleto-linha" style="width:60%"></span>
@@ -302,6 +303,22 @@
         </div>
 
         <div class="campo">
+          <label for="campo-pagamento">Forma de pagamento</label>
+          <!-- Forma de pagamento gravada pelo banco (expenses.payment_method).
+               Pix, débito e dinheiro são à vista: o gasto entra como já pago. -->
+          <select id="campo-pagamento">
+            <option value="">Não informado</option>
+            <option value="pix">Pix</option>
+            <option value="debito">Débito</option>
+            <option value="credito">Crédito</option>
+            <option value="dinheiro">Dinheiro</option>
+          </select>
+          <p class="dica-campo" id="dica-pagamento">
+            Sem forma de pagamento, o gasto entra pendente.
+          </p>
+        </div>
+
+        <div class="campo">
           <label for="campo-parcelas">Quantidade de parcelas</label>
           <select id="campo-parcelas">
             <option value="1" selected>1× (à vista)</option>
@@ -325,6 +342,9 @@
           <p class="dica-campo">
             O dia escolhido é a âncora: meses sem esse dia usam o último dia
             (31/01 → 28/02 → 31/03).
+          </p>
+          <p class="dica-campo" id="dica-vencimento">
+            Data em que a 1ª parcela vence. O dia escolhido é a âncora dos próximos vencimentos.
           </p>
         </div>
 

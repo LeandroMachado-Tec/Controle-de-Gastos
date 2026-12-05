@@ -35,7 +35,7 @@ import {
   obterCliente
 } from './supabase.js';
 
-import { categorias, paraCentavos, centavosParaNumero } from './api.js';
+import { categorias, dividas, paraCentavos, centavosParaNumero } from './api.js';
 
 import { formatarMoeda } from './charts.js';
 
@@ -68,6 +68,13 @@ const el = {
   campoCategoria: $('campo-categoria'),
   campoPeriodicidade: $('campo-periodicidade'),
   dicaPeriodicidade: $('dica-periodicidade'),
+  linhaDuracao: $('linha-duracao'),
+  campoDuracaoValor: $('campo-duracao-valor'),
+  campoDuracaoUnidade: $('campo-duracao-unidade'),
+  dicaDuracao: $('dica-duracao'),
+  linhaFechamento: $('linha-fechamento'),
+  campoDiaFechamento: $('campo-dia-fechamento'),
+  dicaFechamento: $('dica-fechamento'),
   campoValor: $('campo-valor'),
   linhaDia: $('linha-dia-vencimento'),
   campoDia: $('campo-dia-vencimento'),
@@ -211,6 +218,12 @@ function renderizarLinha(linha) {
   if (linha.periodicity === 'monthly' && linha.due_day) {
     textoPeriodo += ` · dia ${linha.due_day}`;
   }
+  if (linha.term_count) {
+    const unidade = linha.term_unit === 'years'
+      ? (linha.term_count === 1 ? 'ano' : 'anos')
+      : (linha.term_count === 1 ? 'mês' : 'meses');
+    textoPeriodo += ` · ${linha.term_count} ${unidade}`;
+  }
   tdPeriodicidade.appendChild(criarElemento('span', null, textoPeriodo));
   tr.appendChild(tdPeriodicidade);
 
@@ -236,7 +249,13 @@ function renderizarLinha(linha) {
 
   const tdVencimento = criarElemento('td');
   tdVencimento.setAttribute('data-label', 'Próx. venc.');
-  tdVencimento.appendChild(criarElemento('span', null, dataBR(linha.next_due_date)));
+  const textosVencimento = criarElemento('div', 'item-textos');
+  textosVencimento.appendChild(criarElemento('span', null, dataBR(linha.next_due_date)));
+  if (linha.closing_day) {
+    textosVencimento.appendChild(criarElemento('span', 'item-secundario',
+      `Fatura fecha dia ${linha.closing_day}`));
+  }
+  tdVencimento.appendChild(textosVencimento);
   tr.appendChild(tdVencimento);
 
   const tdSituacao = criarElemento('td');
@@ -312,16 +331,10 @@ async function carregarDividas() {
   el.erroGlobal.hidden = true;
 
   try {
-    const client = await obterCliente();
-    const { data, error } = await client
-      .from('v_debt_summary')
-      .select('debt_id, company, category_name, category_id, periodicity, amount, due_day, anchor_date, status, description, expenses_count, expenses_total, installments_paid, installments_pending, occurrences_count, occurrences_paid, occurrences_pending, next_due_date, overdue_count, overdue_amount')
-      .order('company', { ascending: true });
-
-    if (error) throw normalizarErro(error);
+    const linhas = await dividas.listar();
     if (token !== numeroRequisicao) return;
 
-    dividasCarregadas = data || [];
+    dividasCarregadas = linhas;
     aplicarFiltroBusca();
   } catch (erro) {
     if (token !== numeroRequisicao) return;
@@ -358,12 +371,21 @@ function teclaEscDivida(evento) {
   if (evento.key === 'Escape' && !el.modalDivida.hidden) fecharModal();
 }
 
+/**
+ * Mostra/esconde os campos que dependem da periodicidade:
+ *   • linha do dia de vencimento — só mensal;
+ *   • linha da duração (prazo) — mensal e anual;
+ *   • linha do fechamento de fatura — mensal e anual (cartões).
+ */
 function atualizarCamposPorPeriodicidade() {
   const periodicidade = el.campoPeriodicidade.value;
   const mensal = periodicidade === 'monthly';
   const anual = periodicidade === 'annual';
 
   el.linhaDia.hidden = !mensal;
+  el.linhaDuracao.hidden = !(mensal || anual);
+  el.linhaFechamento.hidden = !(mensal || anual);
+
   el.rotuloDataReferencia.textContent =
     mensal ? 'Primeiro vencimento' : anual ? 'Data do vencimento anual' : 'Data do vencimento';
   el.dicaPeriodicidade.textContent = mensal
@@ -376,6 +398,34 @@ function atualizarCamposPorPeriodicidade() {
     : anual
       ? 'Mês e dia desta data definem o vencimento de cada ano.'
       : 'Data em que esta obrigação vence.';
+  el.dicaDuracao.textContent = mensal
+    ? 'Quantos meses esta dívida se repete. Em branco, o padrão do sistema (12 meses). ' +
+      'A unidade acompanha a periodicidade.'
+    : 'Quantos anos esta dívida se repete. Em branco, o padrão do sistema (2 anos). ' +
+      'A unidade acompanha a periodicidade.';
+  el.dicaFechamento.textContent =
+    'Dia em que o cartão fecha a fatura. Compras no crédito até este dia entram na ' +
+    'fatura que vence no mês seguinte; depois do fechamento, na fatura seguinte.';
+
+  sincronizarUnidadeDuracao();
+}
+
+/**
+ * A unidade da duração é SEMPRE derivada da periodicidade:
+ *   mensal → meses · anual → anos · eventual → sem duração.
+ * O seletor fica travado para não permitir combinações sem sentido
+ * (ex.: dívida mensal com prazo em anos). Na hora de salvar a unidade é
+ * recalculada a partir da periodicidade — nunca lida do seletor.
+ */
+function sincronizarUnidadeDuracao() {
+  const periodicidade = el.campoPeriodicidade.value;
+  if (periodicidade === 'annual') {
+    el.campoDuracaoUnidade.value = 'years';
+  } else {
+    el.campoDuracaoUnidade.value = 'months';
+  }
+  el.campoDuracaoUnidade.disabled = true;
+  el.campoDuracaoUnidade.title = 'A unidade acompanha a periodicidade escolhida.';
 }
 
 function popularCategorias(selecionadaId) {
@@ -400,11 +450,15 @@ function abrirModalCriacao() {
   el.campoPeriodicidade.value = 'monthly';
   el.campoDataReferencia.value = hojeISO();
   el.campoDia.value = String(new Date().getDate());
-  atualizarCamposPorPeriodicidade();
+  el.campoDuracaoValor.value = '';
+  el.campoDiaFechamento.value = '';
   definirMensagem(el.mensagemDivida, '', '');
   el.btnSalvar.textContent = 'Salvar dívida';
   [el.campoEmpresa, el.campoCategoria, el.campoPeriodicidade, el.campoValor,
-   el.campoDia, el.campoDataReferencia, el.campoDescricao].forEach((c) => { c.disabled = false; });
+   el.campoDia, el.campoDuracaoValor, el.campoDiaFechamento,
+   el.campoDataReferencia, el.campoDescricao].forEach((c) => { c.disabled = false; });
+  // Depois do reset: trava a unidade da duração conforme a periodicidade.
+  atualizarCamposPorPeriodicidade();
   abrirModal();
   el.campoEmpresa.focus();
 }
@@ -419,6 +473,8 @@ function abrirModalEdicao(linha) {
   el.campoDia.value = String(linha.due_day || 1);
   el.campoDataReferencia.value = linha.anchor_date;
   el.campoDescricao.value = linha.description || '';
+  el.campoDuracaoValor.value = linha.term_count ? String(linha.term_count) : '';
+  el.campoDiaFechamento.value = linha.closing_day ? String(linha.closing_day) : '';
   atualizarCamposPorPeriodicidade();
 
   // Regras reais do update_debt: periodicidade e âncora são imutáveis.
@@ -448,18 +504,44 @@ function validarFormularioDivida() {
   if (mensal && (!Number.isInteger(dia) || dia < 1 || dia > 31)) {
     problemas.push('O dia de vencimento deve estar entre 1 e 31.');
   }
+
+  // Duração (prazo) — opcional; em branco usa o padrão do sistema.
+  // A unidade é DERIVADA da periodicidade (nunca do seletor): mensal → meses,
+  // anual → anos. O banco aplica a mesma regra.
+  const duracaoTexto = el.campoDuracaoValor.value.trim();
+  const duracao = duracaoTexto ? Number(duracaoTexto) : null;
+  const unidade = mensal ? 'months' : 'years';
+  if (duracaoTexto) {
+    if (!Number.isInteger(duracao) || duracao < 1) {
+      problemas.push('A duração deve ser um número inteiro maior que zero.');
+    } else if (unidade === 'months' && duracao > 120) {
+      problemas.push('A duração em meses deve ser no máximo 120.');
+    } else if (unidade === 'years' && duracao > 30) {
+      problemas.push('A duração em anos deve ser no máximo 30.');
+    }
+  }
+
+  // Dia de fechamento da fatura (cartões) — opcional.
+  const fechamentoTexto = el.campoDiaFechamento.value.trim();
+  const fechamento = fechamentoTexto ? Number(fechamentoTexto) : null;
+  if (fechamentoTexto &&
+      (!Number.isInteger(fechamento) || fechamento < 1 || fechamento > 31)) {
+    problemas.push('O dia de fechamento da fatura deve estar entre 1 e 31.');
+  }
+
   // A data-âncora é obrigatória somente na criação. Na edição ela é
   // imutável, não entra no payload e por isso não pode bloquear a alteração
   // de outros campos (por exemplo, o valor da dívida).
   if (!dividaEmEdicao && !el.campoDataReferencia.value) {
     problemas.push('Informe a data de referência.');
   }
-  return { problemas, centavos, empresa };
+  return { problemas, centavos, empresa, duracao, unidade, fechamento };
 }
 
 async function salvarDivida(evento) {
   evento.preventDefault();
-  const { problemas, centavos, empresa } = validarFormularioDivida();
+  const { problemas, centavos, empresa, duracao, unidade, fechamento } =
+    validarFormularioDivida();
   if (problemas.length) {
     definirMensagem(el.mensagemDivida, 'erro', problemas.join(' '));
     return;
@@ -476,10 +558,14 @@ async function salvarDivida(evento) {
         company: empresa,
         description: el.campoDescricao.value.trim() || null,
         category_id: el.campoCategoria.value || null,
-        amount: el.campoValor.value.trim() ? centavosParaNumero(centavos) : null
+        amount: el.campoValor.value.trim() ? centavosParaNumero(centavos) : null,
+        // Prazo (quantidade de competências) e fechamento de fatura.
+        term_count: duracao,
+        term_unit: duracao ? unidade : null,
+        closing_day: fechamento
       };
       if (mensal) payload.due_day = Number(el.campoDia.value);
-      await callRpc('update_debt', { p_id: dividaEmEdicao, p_payload: payload });
+      await dividas.atualizar(dividaEmEdicao, payload);
       criarToast('sucesso', 'Dívida atualizada.');
     } else {
       const payload = {
@@ -488,10 +574,14 @@ async function salvarDivida(evento) {
         category_id: el.campoCategoria.value || null,
         periodicity: el.campoPeriodicidade.value,
         amount: el.campoValor.value.trim() ? centavosParaNumero(centavos) : null,
-        anchor_date: el.campoDataReferencia.value
+        anchor_date: el.campoDataReferencia.value,
+        // Prazo (quantidade de competências) e fechamento de fatura.
+        term_count: duracao,
+        term_unit: duracao ? unidade : null,
+        closing_day: fechamento
       };
       if (mensal) payload.due_day = Number(el.campoDia.value);
-      const retorno = await callRpc('create_debt', { p_payload: payload });
+      const retorno = await dividas.criar(payload);
       criarToast('sucesso',
         `Dívida salva. ${retorno && retorno.occurrences_created ? retorno.occurrences_created + ' competência(s) gerada(s).' : ''}`);
     }
@@ -786,10 +876,8 @@ async function gerarCompetencias() {
   el.btnGerar.setAttribute('aria-busy', 'true');
   definirMensagemOcorrencias('', '');
   try {
-    const criadas = await callRpc('ensure_occurrences', {
-      p_debt_id: dividaOcorrencias.debt_id,
-      p_until: null // o banco usa hoje + 12 meses (mensal/eventual) ou + 24 (anual)
-    });
+    // A RPC com sufixo _bounded respeita o prazo (duração) definido na dívida.
+    const criadas = await dividas.gerarCompetencias(dividaOcorrencias.debt_id, null);
     criarToast('sucesso',
       criadas > 0 ? `${criadas} nova(s) competência(s) gerada(s).` : 'Nenhuma competência nova a gerar.');
     await carregarOcorrencias();

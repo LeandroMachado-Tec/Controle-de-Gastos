@@ -30,6 +30,31 @@
  *      expense_id, debt_id (kind = 'expense_installment' nas parcelas)
  *   Tabelas: expenses, expense_installments, debts, categories
  *
+ * RECURSOS NOVOS (database/migrations/001_pagamento_faturas_termo.sql)
+ *   ✅ Migração APLICADA no Supabase em 04/12/2026.
+ *   • Forma de pagamento do gasto — expenses.payment_method
+ *     ('pix'|'debito'|'credito'|'dinheiro'|NULL). Pix, débito e dinheiro são
+ *     à vista: o gasto entra JÁ PAGO (as parcelas são marcadas como pagas
+ *     pelo banco). Crédito entra pendente.
+ *   • Dia de fechamento da fatura — debts.closing_day (1..31, opcional).
+ *     Permite saber em qual fatura (parcela) do cartão a compra cai:
+ *     compra até o dia de fechamento entra na fatura que vence no mês
+ *     seguinte; compra depois do fechamento entra na fatura seguinte.
+ *   • Prazo da dívida — debts.term_count + debts.term_unit
+ *     ('months'|'years'). Limita quantas competências são geradas.
+ *   • RPCs novas (wrappers ADITIVOS sobre as RPCs já existentes):
+ *       create_expense_with_payment(p_payload jsonb)
+ *       update_expense_with_payment(p_id uuid, p_payload jsonb)
+ *       create_debt_full(p_payload jsonb)
+ *       update_debt_full(p_id uuid, p_payload jsonb)
+ *       ensure_occurrences_bounded(p_debt_id uuid, p_until date)
+ *       card_invoice_due_date(p_purchase_date date, p_closing_day int,
+ *                             p_due_day int) returns date
+ *     Os wrappers NÃO alteram o corpo das RPCs originais: eles as chamam e
+ *     complementam o resultado. Por isso este módulo cai automaticamente
+ *     para a RPC antiga quando a migração ainda não foi aplicada no banco
+ *     (o app funciona antes e depois da migração).
+ *
  * SEGURANÇA
  *   Toda leitura/escrita passa pela RLS (user_id = auth.uid()) e pelas RPCs
  *   SECURITY DEFINER — este módulo nunca usa chaves privilegiadas.
@@ -139,6 +164,112 @@ export function preverParcelas(centavosTotal, quantidade, primeiroVencimento) {
 }
 
 /* -----------------------------------------------------------------------------
+ * FORMAS DE PAGAMENTO (novo contrato — database/migrations/001_*.sql)
+ * 'avista' = dinheiro sai da conta na hora (gasto entra como já pago).
+ * ----------------------------------------------------------------------------- */
+export const FORMAS_PAGAMENTO = {
+  pix:      { rotulo: 'Pix',      avista: true },
+  debito:   { rotulo: 'Débito',   avista: true },
+  dinheiro: { rotulo: 'Dinheiro', avista: true },
+  credito:  { rotulo: 'Crédito',  avista: false }
+};
+
+export const FORMAS_PAGAMENTO_AVISTA = Object.keys(FORMAS_PAGAMENTO)
+  .filter((chave) => FORMAS_PAGAMENTO[chave].avista);
+
+/* -----------------------------------------------------------------------------
+ * FALLBACK DE RPC (migração 001 ainda não aplicada no banco)
+ * -----------------------------------------------------------------------------
+ * As RPCs novas (wrappers) só existem depois que o SQL da migração for
+ * executado no Supabase. Quando a função não existe, o PostgREST devolve
+ * PGRST202 — nesse caso repetimos a chamada na RPC original, sem os campos
+ * novos. Assim o app funciona nos dois estados do banco.
+ * ----------------------------------------------------------------------------- */
+export function rpcNaoEncontrada(erro) {
+  const original = (erro && erro.erroOriginal) ? erro.erroOriginal : erro;
+  const codigo = String((original && original.code) || '');
+  const mensagem = String((original && original.message) || (erro && erro.message) || '');
+  return codigo === 'PGRST202' ||
+         /could not find the function/i.test(mensagem) ||
+         /PGRST202/.test(mensagem);
+}
+
+/**
+ * Chama a RPC nova; se ela ainda não existir no banco, repete na RPC antiga.
+ * @returns {Promise<{dados: any, recursoNovo: boolean}>}
+ */
+async function rpcComFallback(nomeNovo, nomeAntigo, parametros, parametrosAntigos = parametros) {
+  try {
+    const dados = await callRpc(nomeNovo, parametros);
+    recursos.marcar(true);
+    return { dados, recursoNovo: true };
+  } catch (erro) {
+    if (!rpcNaoEncontrada(erro)) throw erro;
+    recursos.marcar(false);
+    return { dados: await callRpc(nomeAntigo, parametrosAntigos), recursoNovo: false };
+  }
+}
+
+/* -----------------------------------------------------------------------------
+ * RECURSOS EXTRAS DISPONÍVEIS NO BANCO
+ * 'extras' = colunas/RPCs da migração 001 já aplicadas no banco.
+ * ----------------------------------------------------------------------------- */
+export const recursos = {
+  _extras: null, // null = ainda não verificado
+  marcar(valor) { this._extras = Boolean(valor); },
+  /** true quando a migração 001 já está aplicada (campos novos graváveis). */
+  async extrasDisponiveis() {
+    if (this._extras !== null) return this._extras;
+    try {
+      const client = await obterCliente();
+      const { error } = await client.from('expenses').select('id, payment_method').limit(1);
+      this._extras = !error;
+    } catch (_erro) {
+      this._extras = false;
+    }
+    return this._extras;
+  }
+};
+
+/* -----------------------------------------------------------------------------
+ * VENCIMENTO DA FATURA DE CARTÃO
+ * Espelho exato de public.card_invoice_due_date(...) (database/migrations/001).
+ *   • fecha no dia C (ajustado ao último dia do mês);
+ *   • compra até o fechamento entra na fatura que vence no mês SEGUINTE;
+ *   • compra depois do fechamento entra na fatura seguinte (vence 2 meses depois).
+ * A palavra final continua sendo do banco: este cálculo é PRÉVIA/UX.
+ * --------------------------------------------------------------------------- */
+export function vencimentoFaturaCartao(dataCompraISO, diaFechamento, diaVencimento) {
+  const compra = String(dataCompraISO || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(compra)) return null;
+  const fechamento = Number(diaFechamento);
+  const vencimento = Number(diaVencimento);
+  if (!Number.isInteger(fechamento) || fechamento < 1 || fechamento > 31) return null;
+  if (!Number.isInteger(vencimento) || vencimento < 1 || vencimento > 31) return null;
+
+  const ano = Number(compra.slice(0, 4));
+  const mes = Number(compra.slice(5, 7));
+
+  // Fechamento no mês da compra (dia C, limitado ao último dia do mês).
+  const diaFechamentoReal = Math.min(fechamento, ultimoDiaDoMes(ano, mes));
+  let dataFechamento = `${ano}-${String(mes).padStart(2, '0')}-${String(diaFechamentoReal).padStart(2, '0')}`;
+
+  // Compra posterior ao fechamento entra na fatura seguinte.
+  if (compra > dataFechamento) {
+    dataFechamento = somarMesesComAncora(dataFechamento, 1);
+  }
+
+  // Vencimento: dia D no mês seguinte ao fechamento.
+  const anoFech = Number(dataFechamento.slice(0, 4));
+  const mesFech = Number(dataFechamento.slice(5, 7));
+  const diaVencimentoReal = Math.min(vencimento, ultimoDiaDoMes(anoFech, mesFech));
+  const ancoraVencimento =
+    `${anoFech}-${String(mesFech).padStart(2, '0')}-${String(diaVencimentoReal).padStart(2, '0')}`;
+
+  return somarMesesComAncora(ancoraVencimento, 1);
+}
+
+/* -----------------------------------------------------------------------------
  * GASTOS
  * --------------------------------------------------------------------------- */
 const COLUNAS_RESUMO = [
@@ -151,6 +282,33 @@ const COLUNAS_RESUMO = [
 const CAMPOS_ORDENACAO = new Set([
   'purchase_date', 'total_amount', 'next_due_date', 'overall_status', 'created_at'
 ]);
+
+/**
+ * Acrescenta a forma de pagamento (expenses.payment_method) às linhas do
+ * resumo. A coluna pode ainda não existir (antes da migração 001) — nesse
+ * caso a lista segue sem essa informação, sem quebrar a tela.
+ */
+async function anexarFormasPagamento(linhas) {
+  if (!Array.isArray(linhas) || !linhas.length) return;
+  const ids = linhas.map((l) => l.expense_id).filter(Boolean);
+  if (!ids.length) return;
+
+  const client = await obterCliente();
+  const mapa = new Map();
+  // Lotes de 50: o filtro .in() vira query string e não pode ficar enorme.
+  for (let i = 0; i < ids.length; i += 50) {
+    const lote = ids.slice(i, i + 50);
+    const { data, error } = await client
+      .from('expenses')
+      .select('id, payment_method')
+      .in('id', lote);
+    if (error) return; // coluna ainda inexistente — segue sem a informação
+    (data || []).forEach((linha) => mapa.set(linha.id, linha.payment_method));
+  }
+  linhas.forEach((linha) => {
+    linha.payment_method = mapa.get(linha.expense_id) || null;
+  });
+}
 
 export const gastos = {
   /**
@@ -184,7 +342,9 @@ export const gastos = {
 
       const { data, error } = await consulta;
       if (error) throw normalizarErro(error);
-      return data || [];
+      const linhas = data || [];
+      await anexarFormasPagamento(linhas);
+      return linhas;
     } catch (erro) {
       throw erro instanceof Error && erro.name === 'ErroApp' ? erro : normalizarErro(erro);
     }
@@ -195,11 +355,23 @@ export const gastos = {
     if (!ehUuid(id)) throw normalizarErro(new Error('Compra inválida.'));
     try {
       const client = await obterCliente();
-      const { data: compra, error: erroCompra } = await client
+
+      // payment_method só existe depois da migração 001 — se a coluna ainda
+      // não existir no banco, repetimos a consulta sem ela.
+      let compra = null;
+      let erroCompra = null;
+      ({ data: compra, error: erroCompra } = await client
         .from('expenses')
-        .select('id, debt_id, description, place, purchase_date, total_amount, installments_count, first_due_date, created_at')
+        .select('id, debt_id, description, place, purchase_date, total_amount, installments_count, first_due_date, created_at, payment_method')
         .eq('id', id)
-        .maybeSingle();
+        .maybeSingle());
+      if (erroCompra) {
+        ({ data: compra, error: erroCompra } = await client
+          .from('expenses')
+          .select('id, debt_id, description, place, purchase_date, total_amount, installments_count, first_due_date, created_at')
+          .eq('id', id)
+          .maybeSingle());
+      }
       if (erroCompra) throw normalizarErro(erroCompra);
       if (!compra) throw normalizarErro(new Error('Compra não encontrada.'));
 
@@ -230,11 +402,12 @@ export const gastos = {
   /**
    * Cria a compra + parcelas via RPC transacional (regra 17: idempotência).
    * @param {object} dados { description, place, purchase_date, total_amount,
-   *                         installments_count, first_due_date, debt_id }
+   *                         installments_count, first_due_date, debt_id,
+   *                         payment_method }
    * @param {string} chaveIdempotencia uuid gerado no cliente
    */
   async criar(dados, chaveIdempotencia) {
-    const payload = {
+    const base = {
       description: String(dados.description || '').trim(),
       place: dados.place ? String(dados.place).trim() : null,
       purchase_date: dados.purchase_date,
@@ -244,17 +417,38 @@ export const gastos = {
       debt_id: dados.debt_id || null,
       idempotency_key: chaveIdempotencia || gerarChaveIdempotencia()
     };
-    return callRpc('create_expense_with_installments', { p_payload: payload });
+    const forma = FORMAS_PAGAMENTO[dados.payment_method] ? dados.payment_method : null;
+    const completo = { ...base, payment_method: forma };
+
+    // RPC nova: grava a forma de pagamento e marca a compra como PAGA quando
+    // ela é à vista (Pix/débito/dinheiro). Sem a migração 001 aplicada, o
+    // app cai na RPC original — o gasto é criado, mas a forma de pagamento
+    // ainda não é gravada.
+    const { dados: retorno } = await rpcComFallback(
+      'create_expense_with_payment',
+      'create_expense_with_installments',
+      { p_payload: completo },
+      { p_payload: base }
+    );
+    return retorno;
   },
 
   /**
-   * Edita a compra. payload: description, place, purchase_date, debt_id e,
-   * quando não houver parcela paga: total_amount, installments_count,
-   * first_due_date (a RPC regera as parcelas).
+   * Edita a compra. payload: description, place, purchase_date, debt_id,
+   * payment_method e, quando não houver parcela paga: total_amount,
+   * installments_count, first_due_date (a RPC regera as parcelas).
    */
   async atualizar(id, payload) {
     if (!ehUuid(id)) throw normalizarErro(new Error('Compra inválida.'));
-    return callRpc('update_expense', { p_id: id, p_payload: payload });
+    const base = { ...payload };
+    delete base.payment_method;
+    const { dados } = await rpcComFallback(
+      'update_expense_with_payment',
+      'update_expense',
+      { p_id: id, p_payload: payload },
+      { p_id: id, p_payload: base }
+    );
+    return dados;
   },
 
   async excluir(id) {
@@ -326,17 +520,103 @@ export const parcelas = {
 };
 
 /* -----------------------------------------------------------------------------
- * DÍVIDAS (para o seletor "Dívida relacionada")
+ * DÍVIDAS (seletor "Dívida relacionada" + tela de Dívidas)
  * --------------------------------------------------------------------------- */
 export const dividas = {
+  /**
+   * Lista as dívidas do usuário com tudo que o app precisa:
+   *   • dados do resumo (v_debt_summary): próximo vencimento, competências,
+   *     gastos vinculados, atraso;
+   *   • dados novos (debts): dia de fechamento da fatura e prazo (termo).
+   * Os dados novos só existem depois da migração 001 — se a coluna ainda não
+   * existir no banco, a lista segue sem eles (sem quebrar a tela).
+   */
   async listar() {
     const client = await obterCliente();
     const { data, error } = await client
-      .from('debts')
-      .select('id, company, category_id, periodicity, amount, status')
+      .from('v_debt_summary')
+      .select('debt_id, company, category_name, category_id, periodicity, amount, ' +
+              'due_day, anchor_date, status, description, expenses_count, expenses_total, ' +
+              'installments_paid, installments_pending, occurrences_count, occurrences_paid, ' +
+              'occurrences_pending, next_due_date, overdue_count, overdue_amount')
       .order('company', { ascending: true });
     if (error) throw normalizarErro(error);
-    return data || [];
+
+    const extras = await this.extras();
+    return (data || []).map((linha) => {
+      const extra = extras.get(linha.debt_id) || {};
+      return {
+        ...linha,
+        id: linha.debt_id,
+        closing_day: extra.closing_day === undefined ? null : extra.closing_day,
+        term_count: extra.term_count === undefined ? null : extra.term_count,
+        term_unit: extra.term_unit === undefined ? null : extra.term_unit
+      };
+    });
+  },
+
+  /** Colunas novas de public.debts (migração 001) — Map por id. */
+  async extras() {
+    const client = await obterCliente();
+    let resposta = await client
+      .from('debts')
+      .select('id, closing_day, term_count, term_unit');
+    if (resposta.error) {
+      // Banco ainda sem a migração 001: lê apenas o id.
+      resposta = await client.from('debts').select('id');
+    }
+    const mapa = new Map();
+    if (!resposta.error && Array.isArray(resposta.data)) {
+      resposta.data.forEach((linha) => mapa.set(linha.id, linha));
+    }
+    return mapa;
+  },
+
+  /**
+   * Cria a dívida (RPC nova grava o prazo e o dia de fechamento; a RPC
+   * original cria a dívida e gera as competências).
+   */
+  async criar(payload) {
+    const base = { ...payload };
+    delete base.term_count;
+    delete base.term_unit;
+    delete base.closing_day;
+    const completo = { ...payload };
+    const { dados } = await rpcComFallback(
+      'create_debt_full',
+      'create_debt',
+      { p_payload: completo },
+      { p_payload: base }
+    );
+    return dados;
+  },
+
+  /** Atualiza a dívida (inclui prazo e dia de fechamento quando vierem). */
+  async atualizar(id, payload) {
+    if (!ehUuid(id)) throw normalizarErro(new Error('Dívida inválida.'));
+    const base = { ...payload };
+    delete base.term_count;
+    delete base.term_unit;
+    delete base.closing_day;
+    const { dados } = await rpcComFallback(
+      'update_debt_full',
+      'update_debt',
+      { p_id: id, p_payload: payload },
+      { p_id: id, p_payload: base }
+    );
+    return dados;
+  },
+
+  /** Gera competências futuras — respeitando o prazo definido na dívida. */
+  async gerarCompetencias(id, ate = null) {
+    if (!ehUuid(id)) throw normalizarErro(new Error('Dívida inválida.'));
+    const { dados } = await rpcComFallback(
+      'ensure_occurrences_bounded',
+      'ensure_occurrences',
+      { p_debt_id: id, p_until: ate },
+      { p_debt_id: id, p_until: ate }
+    );
+    return dados;
   }
 };
 
@@ -359,4 +639,10 @@ export const categorias = {
   }
 };
 
-export default { gastos, parcelas, dividas, categorias, paraCentavos, centavosParaNumero, preverParcelas, gerarChaveIdempotencia, dividirEmCentavos, somarMesesComAncora, ultimoDiaDoMes };
+export default {
+  gastos, parcelas, dividas, categorias, recursos,
+  FORMAS_PAGAMENTO, FORMAS_PAGAMENTO_AVISTA,
+  paraCentavos, centavosParaNumero, preverParcelas, gerarChaveIdempotencia,
+  dividirEmCentavos, somarMesesComAncora, ultimoDiaDoMes,
+  vencimentoFaturaCartao, rpcNaoEncontrada
+};

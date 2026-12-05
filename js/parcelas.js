@@ -30,7 +30,8 @@ import {
 
 import {
   parcelas,
-  gastos
+  gastos,
+  ultimoDiaDoMes
 } from './api.js';
 
 import { formatarMoeda } from './charts.js';
@@ -55,6 +56,7 @@ const el = {
   compraInfo: $('compra-info'),
   compraSituacao: $('compra-situacao'),
   formFiltros: $('form-filtros'),
+  filtroPeriodo: $('filtro-periodo'),
   filtroStatus: $('filtro-status'),
   filtroDe: $('filtro-de'),
   filtroAte: $('filtro-ate'),
@@ -157,6 +159,89 @@ function atualizarBotaoTema() {
 /* -----------------------------------------------------------------------------
  * Carga da agenda
  * --------------------------------------------------------------------------- */
+/* -----------------------------------------------------------------------------
+ * Período da agenda (filtro por mês)
+ * -----------------------------------------------------------------------------
+ * A agenda abre mostrando apenas o que vence NO MÊS ATUAL. Os atalhos
+ * "Próximo mês", "3/6/12 meses" e "Tudo" ampliam a janela; as datas manuais
+ * continuam disponíveis (viram "Personalizado" automaticamente).
+ * --------------------------------------------------------------------------- */
+function mesDeslocado(ano, mes, delta) {
+  const total = (mes - 1) + delta;
+  return { ano: ano + Math.floor(total / 12), mes: (total % 12) + 1 };
+}
+
+function inicioDoMes(ano, mes) {
+  return `${ano}-${String(mes).padStart(2, '0')}-01`;
+}
+
+function fimDoMes(ano, mes) {
+  return `${ano}-${String(mes).padStart(2, '0')}-${String(ultimoDiaDoMes(ano, mes)).padStart(2, '0')}`;
+}
+
+/** Janela (de, até) de um atalho de período. */
+function janelaDoPeriodo(valor) {
+  const hoje = new Date();
+  const ano = hoje.getFullYear();
+  const mes = hoje.getMonth() + 1;
+
+  switch (valor) {
+    case 'mes-atual':
+      return { de: inicioDoMes(ano, mes), ate: fimDoMes(ano, mes) };
+    case 'proximo-mes': {
+      const m = mesDeslocado(ano, mes, 1);
+      return { de: inicioDoMes(m.ano, m.mes), ate: fimDoMes(m.ano, m.mes) };
+    }
+    case '3-meses': {
+      const m = mesDeslocado(ano, mes, 2);
+      return { de: inicioDoMes(ano, mes), ate: fimDoMes(m.ano, m.mes) };
+    }
+    case '6-meses': {
+      const m = mesDeslocado(ano, mes, 5);
+      return { de: inicioDoMes(ano, mes), ate: fimDoMes(m.ano, m.mes) };
+    }
+    case '12-meses': {
+      const m = mesDeslocado(ano, mes, 11);
+      return { de: inicioDoMes(ano, mes), ate: fimDoMes(m.ano, m.mes) };
+    }
+    case 'tudo':
+      return { de: '', ate: '' };
+    default:
+      return null; // 'personalizado': mantém o que o usuário digitou
+  }
+}
+
+/** Aplica o atalho de período nos campos de data. */
+function aplicarPeriodo(valor) {
+  const janela = janelaDoPeriodo(valor);
+  if (!janela) return;
+  el.filtroDe.value = janela.de;
+  el.filtroAte.value = janela.ate;
+}
+
+/** O período atual corresponde a algum atalho? (senão é personalizado) */
+function atalhoDoPeriodoAtual() {
+  const de = el.filtroDe.value;
+  const ate = el.filtroAte.value;
+  const atalhos = ['mes-atual', 'proximo-mes', '3-meses', '6-meses', '12-meses', 'tudo'];
+  for (const atalho of atalhos) {
+    const janela = janelaDoPeriodo(atalho);
+    if (janela && janela.de === de && janela.ate === ate) return atalho;
+  }
+  return 'personalizado';
+}
+
+/** Texto do período exibido no subtítulo da página. */
+function rotuloPeriodo() {
+  if (modoCompraId) return 'Parcelas de uma compra específica.';
+  const de = el.filtroDe.value;
+  const ate = el.filtroAte.value;
+  if (!de && !ate) return 'Todas as parcelas, sem filtro de vencimento.';
+  if (de && ate) return `Parcelas que vencem entre ${dataBR(de)} e ${dataBR(ate)}.`;
+  if (de) return `Parcelas que vencem a partir de ${dataBR(de)}.`;
+  return `Parcelas que vencem até ${dataBR(ate)}.`;
+}
+
 function mostrarCarregando() {
   el.erroGlobal.hidden = true;
   el.corpo.innerHTML = '';
@@ -212,6 +297,7 @@ async function carregarParcelas() {
 
     linhasAtuais = linhas || [];
     renderizarLista();
+    el.subtituloPagina.textContent = rotuloPeriodo();
     el.erroGlobal.hidden = true;
   } catch (erro) {
     if (token !== numeroRequisicao) return;
@@ -230,7 +316,7 @@ function renderizarLista() {
     el.estadoVazio.hidden = false;
     el.estadoVazioDica.textContent = modoCompraId
       ? 'Esta compra não tem parcelas (ou já foram excluídas).'
-      : 'Ajuste os filtros ou cadastre um gasto em Gastos.';
+      : 'Nenhuma parcela vence neste período. Ajuste o filtro de período ou cadastre um gasto em Gastos.';
     return;
   }
   el.estadoVazio.hidden = true;
@@ -491,15 +577,30 @@ function habilitarControles() {
 }
 
 function registrarEventos() {
+  el.filtroPeriodo.addEventListener('change', () => {
+    aplicarPeriodo(el.filtroPeriodo.value);
+    carregarParcelas();
+  });
+
   el.filtroStatus.addEventListener('change', carregarParcelas);
-  el.filtroDe.addEventListener('change', carregarParcelas);
-  el.filtroAte.addEventListener('change', carregarParcelas);
+
+  // Datas manuais: se não batem com nenhum atalho, vira "Personalizado".
+  el.filtroDe.addEventListener('change', () => {
+    el.filtroPeriodo.value = atalhoDoPeriodoAtual();
+    carregarParcelas();
+  });
+
+  el.filtroAte.addEventListener('change', () => {
+    el.filtroPeriodo.value = atalhoDoPeriodoAtual();
+    carregarParcelas();
+  });
+
   el.filtroOrdem.addEventListener('change', carregarParcelas);
 
   el.btnLimpar.addEventListener('click', () => {
     el.filtroStatus.value = '';
-    el.filtroDe.value = '';
-    el.filtroAte.value = '';
+    el.filtroPeriodo.value = 'mes-atual';
+    aplicarPeriodo('mes-atual');
     el.filtroOrdem.value = 'asc';
     carregarParcelas();
   });
@@ -539,6 +640,10 @@ function registrarEventos() {
     habilitarControles();
     atualizarBotaoTema();
     registrarEventos();
+
+    // Padrão: a agenda abre no mês atual.
+    el.filtroPeriodo.value = 'mes-atual';
+    aplicarPeriodo('mes-atual');
 
     // Modo ?compra=<expense_id>: valida uuid e filtra para a compra.
     const params = new URLSearchParams(window.location.search);

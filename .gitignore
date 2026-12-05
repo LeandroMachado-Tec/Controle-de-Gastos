@@ -1,0 +1,20 @@
+# Sistema / editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+
+# Logs
+*.log
+npm-debug.log*
+
+# Ambiente local (o app usa js/config.local.js com a chave pública do Supabase;
+# a chave é pública por design e a proteção real é a RLS — mas se você preferir
+# não versioná-la, descomente a linha abaixo e cadastre-a no Vercel)
+# js/config.local.js
+
+# Build / dependências (o projeto não usa build, mas por segurança)
+node_modules/
+.vercel/

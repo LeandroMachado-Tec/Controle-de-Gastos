@@ -58,6 +58,33 @@
           ' -> ' + previa.parcelas[2].vencimento.split('-').reverse().join('/'));
       log('   bissexto: 31/01/2024 -> 3ª parcela = ' +
           api.preverParcelas(100, 3, '2024-01-31').parcelas[2].vencimento);
+
+      // --- Migração 001: forma de pagamento, fatura de cartão e prazo da dívida
+      // PGRST204 = coluna não existe (migração não aplicada)
+      // 42501    = coluna existe, mas a RLS bloqueou a leitura (esperado sem sessão)
+      const { error: errColuna } = await client.from('expenses').select('id, payment_method').limit(1);
+      let textoColuna;
+      if (!errColuna) {
+        textoColuna = 'disponível (migração 001 aplicada no banco)';
+      } else if (String(errColuna.code || '') === '42703' ||
+                 /does not exist/i.test(errColuna.message || '')) {
+        textoColuna = 'AUSENTE — aplique database/migrations/001_pagamento_faturas_termo.sql (' +
+          (errColuna.code || '') + ')';
+      } else {
+        textoColuna = 'presente (leitura bloqueada pela RLS: ' + (errColuna.code || 'sem código') + ')';
+      }
+      log('9. expenses.payment_method: ' + textoColuna);
+
+      const { data: fatura, error: errFatura } = await client.rpc('card_invoice_due_date', {
+        p_purchase_date: '2026-12-04', p_closing_day: 28, p_due_day: 8
+      });
+      log('10. RPC card_invoice_due_date: ' + (errFatura
+        ? 'AUSENTE — aplique a migração 001 (' + (errFatura.code || errFatura.message || 'erro') + ')'
+        : 'disponível — compra 04/12/2026 (fecha dia 28, vence dia 8) vence em ' + fatura));
+
+      // O espelho em JS precisa concordar com o banco.
+      log('    espelho JS: 04/12 -> ' + api.vencimentoFaturaCartao('2026-12-04', 28, 8) +
+          ' | 29/12 -> ' + api.vencimentoFaturaCartao('2026-12-29', 28, 8));
     } catch (e) {
       log('ERRO: ' + (e && e.message ? e.message : String(e)));
     }

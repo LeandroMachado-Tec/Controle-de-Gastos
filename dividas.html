@@ -269,6 +269,38 @@
           </p>
         </div>
 
+        <!-- Caixa de duração (opcional): aparece para Mensal e Anual.
+             Em branco, usa o padrão do sistema (12 meses / 2 anos). -->
+        <div class="campo campo-opcional" id="linha-duracao" hidden>
+          <label for="campo-duracao-valor">Duração <span class="texto-suave">(opcional)</span></label>
+          <div class="campo-duplo">
+            <input type="number" id="campo-duracao-valor" min="1" max="120" step="1"
+                   inputmode="numeric" placeholder="Ex.: 12" autocomplete="off">
+            <select id="campo-duracao-unidade" aria-label="Unidade da duração (definida pela periodicidade)" disabled>
+              <option value="months" selected>meses</option>
+              <option value="years">anos</option>
+            </select>
+          </div>
+          <p class="dica-campo" id="dica-duracao">
+            Quantos meses esta dívida se repete. Em branco, o padrão do sistema (12 meses).
+            A unidade acompanha a periodicidade.
+          </p>
+        </div>
+
+        <!-- Caixa de fechamento de fatura (opcional): cartões de crédito.
+             Permite saber em qual fatura (parcela) cada compra cai. -->
+        <div class="campo campo-opcional" id="linha-fechamento" hidden>
+          <label for="campo-dia-fechamento">
+            Dia de fechamento da fatura <span class="texto-suave">(opcional)</span>
+          </label>
+          <input type="number" id="campo-dia-fechamento" min="1" max="31" step="1"
+                 inputmode="numeric" placeholder="Ex.: 28" autocomplete="off">
+          <p class="dica-campo" id="dica-fechamento">
+            Dia em que o cartão fecha a fatura. Compras no crédito até este dia entram na
+            fatura que vence no mês seguinte; depois do fechamento, na fatura seguinte.
+          </p>
+        </div>
+
         <div class="campo">
           <label for="campo-valor">Valor <span class="texto-suave">(opcional)</span></label>
           <input type="text" id="campo-valor" inputmode="decimal"

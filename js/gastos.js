@@ -14,6 +14,19 @@
  *   • Toda a listagem/prévia é montada com createElement/textContent —
  *     NUNCA innerHTML com dados do usuário.
  *
+ * FORMA DE PAGAMENTO E VÍNCULO INTELIGENTE DE FATURA
+ *   • O usuário escolhe Pix, Débito, Crédito ou Dinheiro.
+ *   • Pix/Débito/Dinheiro são À VISTA: a quantidade de parcelas vai a 1 e o
+ *     gasto entra JÁ PAGO (o banco marca a parcela como paga).
+ *   • Crédito entra pendente e pode ser parcelado (1..12).
+ *   • Ao escolher uma dívida, o vencimento da 1ª parcela é preenchido
+ *     automaticamente:
+ *       - dívida de CARTÃO (com dia de fechamento): o sistema calcula em
+ *         qual fatura a compra cai — antes do fechamento entra na fatura que
+ *         vence no mês seguinte; depois do fechamento, na fatura seguinte;
+ *       - sem dia de fechamento: usa a próxima competência da dívida.
+ *     O usuário pode ajustar a data manualmente a qualquer momento.
+ *
  * IDEMPOTÊNCIA (regra 17)
  *   • Ao abrir o modal para CRIAR, gera-se uma chave nova
  *     (api.gerarChaveIdempotencia) e a MESMA chave é reutilizada se o usuário
@@ -36,7 +49,11 @@ import {
   preverParcelas,
   paraCentavos,
   gerarChaveIdempotencia,
-  centavosParaNumero
+  centavosParaNumero,
+  FORMAS_PAGAMENTO,
+  FORMAS_PAGAMENTO_AVISTA,
+  vencimentoFaturaCartao,
+  recursos
 } from './api.js';
 
 import { formatarMoeda } from './charts.js';
@@ -73,8 +90,11 @@ const el = {
   campoData: $('campo-data-compra'),
   campoLocal: $('campo-local'),
   campoDivida: $('campo-divida'),
+  campoPagamento: $('campo-pagamento'),
+  dicaPagamento: $('dica-pagamento'),
   campoParcelas: $('campo-parcelas'),
   campoVencimento: $('campo-primeiro-vencimento'),
+  dicaVencimento: $('dica-vencimento'),
   previaContainer: $('previa-parcelas-container'),
   previaLista: $('previa-parcelas'),
   previaSoma: $('previa-soma'),
@@ -115,6 +135,93 @@ function dataBR(iso) {
 function hojeISO() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Rótulo curto da forma de pagamento (coluna da listagem). */
+function rotuloPagamento(forma) {
+  return (forma && FORMAS_PAGAMENTO[forma]) ? FORMAS_PAGAMENTO[forma].rotulo : '—';
+}
+
+/** A dívida escolhida no formulário (null quando é gasto avulso). */
+function dividaSelecionada() {
+  const id = el.campoDivida.value;
+  if (!id) return null;
+  return dividasCache.find((d) => d.id === id) || null;
+}
+
+/**
+ * Vencimento sugerido para a 1ª parcela quando há dívida vinculada.
+ *   • CARTÃO (dívida com dia de fechamento): calcula em qual fatura a
+ *     compra cai — antes do fechamento entra na fatura que vence no mês
+ *     seguinte; depois do fechamento, na fatura seguinte;
+ *   • demais: usa a próxima competência da dívida.
+ * É sugestão de UX: o campo continua editável e o banco é a autoridade.
+ */
+function vencimentoSugerido() {
+  const divida = dividaSelecionada();
+  if (!divida) return null;
+  if (divida.closing_day && divida.due_day) {
+    return vencimentoFaturaCartao(el.campoData.value, divida.closing_day, divida.due_day);
+  }
+  return divida.next_due_date || null;
+}
+
+/** Preenche o vencimento com a sugestão da dívida e explica o motivo. */
+function aplicarVencimentoSugerido() {
+  const divida = dividaSelecionada();
+  const sugerido = vencimentoSugerido();
+  if (sugerido) el.campoVencimento.value = sugerido;
+  atualizarDicaVencimento(divida, sugerido);
+  return sugerido;
+}
+
+/** Explica como o vencimento foi escolhido (fatura atual ou seguinte). */
+function atualizarDicaVencimento(divida, sugerido) {
+  if (!el.dicaVencimento) return;
+  if (!divida) {
+    el.dicaVencimento.textContent =
+      'Data em que a 1ª parcela vence. O dia escolhido é a âncora dos próximos vencimentos.';
+    return;
+  }
+  if (divida.closing_day && divida.due_day) {
+    const diaCompra = Number(String(el.campoData.value || '').slice(8, 10));
+    const fatura = diaCompra > divida.closing_day ? 'na fatura seguinte' : 'na fatura atual';
+    el.dicaVencimento.textContent =
+      `${divida.company} fecha dia ${divida.closing_day}: esta compra cai ${fatura}` +
+      (sugerido ? `, que vence em ${dataBR(sugerido)}.` : '.');
+    return;
+  }
+  el.dicaVencimento.textContent =
+    `Vencimento alinhado à próxima competência de ${divida.company}` +
+    (sugerido ? `: ${dataBR(sugerido)}.` : '.');
+}
+
+/**
+ * Forma de pagamento escolhida: à vista (Pix/débito/dinheiro) força uma
+ * única parcela e o gasto entra como já pago no banco.
+ */
+function atualizarPorFormaPagamento() {
+  const forma = el.campoPagamento.value;
+  const avista = FORMAS_PAGAMENTO_AVISTA.includes(forma);
+
+  if (avista) el.campoParcelas.value = '1';
+
+  if (el.dicaPagamento) {
+    el.dicaPagamento.textContent = avista
+      ? 'Pagamento à vista: o gasto será salvo como JÁ PAGO.'
+      : forma === 'credito'
+        ? 'No crédito o gasto entra pendente; marque as parcelas como pagas depois.'
+        : 'Sem forma de pagamento, o gasto entra pendente.';
+  }
+
+  atualizarEstadoParcelas();
+  atualizarPrevia();
+}
+
+/** O seletor de parcelas só fica livre quando o cronograma permite mudar. */
+function atualizarEstadoParcelas() {
+  if (el.campoValor.disabled) return; // cronograma travado (há parcela paga)
+  el.campoParcelas.disabled = FORMAS_PAGAMENTO_AVISTA.includes(el.campoPagamento.value);
 }
 
 function criarElemento(tag, classe, texto) {
@@ -219,6 +326,11 @@ function renderizarLinha(linha) {
   tdValor.appendChild(criarElemento('span', 'item-valor', formatarMoeda(linha.total_amount)));
   tr.appendChild(tdValor);
 
+  const tdPagamento = criarElemento('td');
+  tdPagamento.setAttribute('data-label', 'Pagamento');
+  tdPagamento.appendChild(criarElemento('span', null, rotuloPagamento(linha.payment_method)));
+  tr.appendChild(tdPagamento);
+
   const tdParcelas = criarElemento('td');
   tdParcelas.setAttribute('data-label', 'Parcelas');
   tdParcelas.appendChild(criarElemento('span', null,
@@ -243,7 +355,7 @@ function mostrarCarregandoLista() {
   el.corpo.innerHTML = '';
   const tr = criarElemento('tr');
   const td = criarElemento('td');
-  td.colSpan = 8;
+  td.colSpan = 9;
   const interno = criarElemento('div', 'carregando-painel');
   interno.setAttribute('role', 'status');
   interno.setAttribute('aria-label', 'Carregando gastos');
@@ -329,7 +441,8 @@ function popularSelectDividas(selecionada) {
   opcaoNenhuma.value = '';
   el.campoDivida.appendChild(opcaoNenhuma);
   dividasCache.forEach((divida) => {
-    const opcao = criarElemento('option', null, divida.company);
+    const proximo = divida.next_due_date ? ` — próx. ${dataBR(divida.next_due_date)}` : '';
+    const opcao = criarElemento('option', null, divida.company + proximo);
     opcao.value = divida.id;
     el.campoDivida.appendChild(opcao);
   });
@@ -343,8 +456,10 @@ function abrirModalCriacao() {
   el.form.reset();
   el.campoData.value = hojeISO();
   el.campoVencimento.value = hojeISO();
+  el.campoPagamento.value = '';
   popularSelectDividas('');
-  atualizarPrevia();
+  atualizarPorFormaPagamento();
+  atualizarDicaVencimento(null, null);
   definirMensagemGasto('', '');
   el.btnSalvar.textContent = 'Salvar gasto';
   liberarCamposDeCronograma();
@@ -367,6 +482,7 @@ async function abrirModalEdicao(id) {
     popularSelectDividas(compra.debt_id || '');
     el.campoParcelas.value = String(compra.installments_count);
     el.campoVencimento.value = compra.first_due_date;
+    el.campoPagamento.value = FORMAS_PAGAMENTO[compra.payment_method] ? compra.payment_method : '';
 
     if (pagas > 0) {
       bloquearCamposDeCronograma(
@@ -377,7 +493,8 @@ async function abrirModalEdicao(id) {
       liberarCamposDeCronograma();
     }
 
-    atualizarPrevia();
+    atualizarPorFormaPagamento();
+    atualizarDicaVencimento(dividaSelecionada(), el.campoVencimento.value);
     definirMensagemGasto('', '');
     el.btnSalvar.textContent = 'Salvar alterações';
     abrirModal();
@@ -398,6 +515,7 @@ function liberarCamposDeCronograma() {
   [el.campoValor, el.campoParcelas, el.campoVencimento].forEach((campo) => {
     campo.disabled = false;
   });
+  atualizarEstadoParcelas(); // à vista (Pix/débito) mantém o parcelamento em 1
 }
 
 /* -----------------------------------------------------------------------------
@@ -484,11 +602,13 @@ async function salvarGasto(evento) {
     return;
   }
 
+  const formaPagamento = el.campoPagamento.value || null;
   const dados = {
     description: el.campoDescricao.value.trim(),
     place: el.campoLocal.value.trim(),
     purchase_date: el.campoData.value,
-    debt_id: el.campoDivida.value || null
+    debt_id: el.campoDivida.value || null,
+    payment_method: formaPagamento
   };
 
   const eEdicao = Boolean(editandoId);
@@ -528,6 +648,19 @@ async function salvarGasto(evento) {
         criarToast('sucesso', `Gasto salvo com ${qtd} parcela(s).`);
       }
       chaveIdempotenciaAtual = gerarChaveIdempotencia(); // próxima compra = chave nova
+    }
+
+    // O banco ainda não tem a migração 001? A forma de pagamento e o
+    // pagamento à vista (Pix/débito) só são gravados depois que o SQL for
+    // executado no Supabase — avisamos em vez de fingir que salvou.
+    if (FORMAS_PAGAMENTO_AVISTA.includes(formaPagamento)) {
+      const extrasAtivos = await recursos.extrasDisponiveis();
+      if (!extrasAtivos) {
+        criarToast('aviso',
+          'O gasto foi criado, mas a forma de pagamento (e o pagamento à vista) ' +
+          'só serão gravados depois de executar a migração ' +
+          'database/migrations/001_pagamento_faturas_termo.sql no banco.');
+      }
     }
 
     fecharModal();
@@ -655,8 +788,22 @@ function registrarEventos() {
     if (evento.target === el.modalGasto) fecharModal();
   });
 
-  [el.campoValor, el.campoParcelas, el.campoVencimento, el.campoData, el.campoDivida]
+  [el.campoValor, el.campoParcelas, el.campoVencimento]
     .forEach((campo) => campo.addEventListener('input', atualizarPrevia));
+
+  // Dívida e data definem a qual fatura/parcela a compra pertence.
+  el.campoDivida.addEventListener('change', () => {
+    aplicarVencimentoSugerido();
+    atualizarPrevia();
+  });
+
+  el.campoData.addEventListener('change', () => {
+    if (dividaSelecionada()) aplicarVencimentoSugerido();
+    atualizarPrevia();
+  });
+
+  // Forma de pagamento define à vista × parcelado.
+  el.campoPagamento.addEventListener('change', atualizarPorFormaPagamento);
 
   el.btnConfirmarExcluir.addEventListener('click', confirmarExclusao);
   el.btnCancelarExcluir.addEventListener('click', fecharModalExclusao);

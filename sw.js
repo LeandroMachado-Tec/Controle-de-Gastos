@@ -29,7 +29,7 @@
  * =============================================================================
  */
 
-const VERSAO_CACHE = 'cg-estaticos-v8';
+const VERSAO_CACHE = 'cg-estaticos-v9';
 
 /* Recursos estáticos confirmados em disco (projeto 3.2). */
 const ARQUIVOS_ESTATICOS = [

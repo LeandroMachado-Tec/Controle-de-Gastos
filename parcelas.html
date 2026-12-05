@@ -137,6 +137,21 @@
       <form class="barra-filtros" id="form-filtros" aria-label="Filtros de parcelas"
             hidden data-modo="geral">
         <div class="campo-filtro">
+          <label for="filtro-periodo">Período</label>
+          <!-- Atalhos de período. "Este mês" é o padrão: a agenda abre
+               mostrando apenas o que vence no mês atual. -->
+          <select id="filtro-periodo">
+            <option value="mes-atual" selected>Este mês</option>
+            <option value="proximo-mes">Próximo mês</option>
+            <option value="3-meses">Próximos 3 meses</option>
+            <option value="6-meses">Próximos 6 meses</option>
+            <option value="12-meses">Próximos 12 meses</option>
+            <option value="tudo">Tudo</option>
+            <option value="personalizado">Personalizado</option>
+          </select>
+        </div>
+
+        <div class="campo-filtro">
           <label for="filtro-status">Situação</label>
           <select id="filtro-status">
             <option value="">Todas</option>
