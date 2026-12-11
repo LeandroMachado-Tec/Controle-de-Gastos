@@ -704,16 +704,35 @@ export const dividas = {
 export const dashboard = {
   /**
    * Total pago × pendente considerando TODAS as parcelas e competências do
+<<<<<<< HEAD
+=======
+<<<<<<< HEAD
+>>>>>>> e74ba0ecb190cc9b63de62a4e9170add20ddc385
    * usuário (sem recorte de período e sem os filtros da tela).
    *
    * A RPC dashboard_totals devolve esse agregado em `paid_vs_pending`
    * (soma de parcelas + competências, ignorando o período). Uma única
    * chamada substitui a leitura paginada de v_agenda — que baixava até
    * 1000 linhas por página só para somar no cliente.
+<<<<<<< HEAD
+=======
+=======
+   * usuário (sem recorte de período). Fonte: v_agenda (mesma base usada pelo
+   * gráfico do painel), com paginação para não depender do limite do PostgREST.
+   *
+   * A soma é feita no cliente apenas para montar o gráfico; nenhuma regra
+   * financeira é reinterpretada — cada linha traz amount/status já calculados
+   * pelo banco.
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
+>>>>>>> e74ba0ecb190cc9b63de62a4e9170add20ddc385
    * @returns {Promise<{paid: number, pending: number}>}
    */
   async pagoPendenteTotal() {
     try {
+<<<<<<< HEAD
+=======
+<<<<<<< HEAD
+>>>>>>> e74ba0ecb190cc9b63de62a4e9170add20ddc385
       const totais = await callRpc('dashboard_totals', {
         p_from: null,
         p_to: null,
@@ -727,6 +746,35 @@ export const dashboard = {
         paid: Number(agregado.paid) || 0,
         pending: Number(agregado.pending) || 0
       };
+<<<<<<< HEAD
+=======
+=======
+      const client = await obterCliente();
+      const TAMANHO_PAGINA = 1000;
+      let paid = 0;
+      let pending = 0;
+
+      for (let inicio = 0; ; inicio += TAMANHO_PAGINA) {
+        const { data, error } = await client
+          .from('v_agenda')
+          .select('id, amount, status')
+          .order('id', { ascending: true })
+          .range(inicio, inicio + TAMANHO_PAGINA - 1);
+        if (error) throw normalizarErro(error);
+
+        const linhas = data || [];
+        linhas.forEach((linha) => {
+          const valor = Number(linha.amount) || 0;
+          if (linha.status === 'paid') paid += valor;
+          else if (linha.status === 'pending') pending += valor;
+        });
+
+        if (linhas.length < TAMANHO_PAGINA) break;
+      }
+
+      return { paid, pending };
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
+>>>>>>> e74ba0ecb190cc9b63de62a4e9170add20ddc385
     } catch (erro) {
       throw erro instanceof Error && erro.name === 'ErroApp' ? erro : normalizarErro(erro);
     }

@@ -29,7 +29,15 @@
  * =============================================================================
  */
 
+<<<<<<< HEAD
 const VERSAO_CACHE = 'cg-estaticos-v15';
+=======
+<<<<<<< HEAD
+const VERSAO_CACHE = 'cg-estaticos-v15';
+=======
+const VERSAO_CACHE = 'cg-estaticos-v12';
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
+>>>>>>> e74ba0ecb190cc9b63de62a4e9170add20ddc385
 
 /* Recursos estáticos confirmados em disco (projeto 3.2). */
 const ARQUIVOS_ESTATICOS = [
