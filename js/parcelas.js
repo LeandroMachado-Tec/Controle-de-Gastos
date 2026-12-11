@@ -7,6 +7,10 @@
  *   • Modo geral: view pública.v_agenda (kind = 'expense_installment') com os
  *     filtros efetivamente suportados: status ('pending'|'paid'),
  *     due_date (gte/lte), ordenação por due_date — via api.parcelas.listar.
+ *   • Competências de dívida: também v_agenda (kind = 'debt_occurrence'),
+ *     SEMPRE limitadas ao mês atual. Só aparecem dívidas com valor real ou
+ *     gasto vinculado (api.dividas.idsComValor). Pagamento/reversão usam
+ *     set_occurrence_paid; edição usa update_occurrence.
  *   • Modo ?compra=<expense_id>: api.parcelas.listarPorCompra (tabela
  *     expense_installments) + api.gastos.obter para o banner (dados reais).
  *   • Pagamento/reversão: RPC set_installment_paid(p_id uuid, p_paid boolean)
@@ -31,6 +35,9 @@ import {
 import {
   parcelas,
   gastos,
+  dividas,
+  paraCentavos,
+  centavosParaNumero,
   ultimoDiaDoMes
 } from './api.js';
 
@@ -67,6 +74,12 @@ const el = {
   corpo: $('corpo-parcelas'),
   estadoVazio: $('estado-vazio-parcelas'),
   estadoVazioDica: $('estado-vazio-dica'),
+  secaoCompetencias: $('secao-competencias'),
+  resumoCompetencias: $('resumo-competencias'),
+  periodoCompetencias: $('periodo-competencias'),
+  corpoCompetencias: $('corpo-competencias'),
+  estadoVazioCompetencias: $('estado-vazio-competencias'),
+  dicaVazioCompetencias: $('dica-vazio-competencias'),
   modalReverter: $('modal-reverter'),
   reverterResumo: $('reverter-resumo'),
   mensagemReverter: $('mensagem-reverter'),
@@ -83,6 +96,8 @@ let modoCompraId = null;          // ?compra=<expense_id>
 let linhasAtuais = [];            // dados reais exibidos (para atualização local)
 let parcelaEmReversao = null;     // parcela aguardando confirmação de reversão
 let emAndamento = new Set();      // ids com operação em curso (anti clique duplo)
+let competenciasAtuais = [];      // competências de dívida do mês atual (dados reais)
+let ocorrenciasEmAndamento = new Set(); // ids de competência em operação
 let acaoRecuperacao = 'repetir';
 let ultimoFoco = null;
 const CHAVE_TEMA = 'theme';
@@ -306,6 +321,296 @@ async function carregarParcelas() {
 }
 
 /* -----------------------------------------------------------------------------
+ * Competências de dívidas (mês atual)
+ * -----------------------------------------------------------------------------
+ * • Fonte: v_agenda kind='debt_occurrence' (dados reais do banco).
+ * • Recorte fixo: 1º ao último dia do mês atual.
+ * • Só entram competências de dívidas com valor real (> 0) ou com gasto
+ *   vinculado — dívidas "vazias" não poluem a agenda.
+ * • Pagamento/reversão usam a RPC set_occurrence_paid (mesma do banco);
+ *   edição de valor/vencimento usa update_occurrence.
+ * --------------------------------------------------------------------------- */
+function rotuloMesAtual() {
+  const hoje = new Date();
+  const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+  return `${mes}/${hoje.getFullYear()}`;
+}
+
+function mostrarCarregandoCompetencias() {
+  el.corpoCompetencias.innerHTML = '';
+  const tr = criarElemento('tr');
+  const td = criarElemento('td');
+  td.colSpan = 6;
+  const interno = criarElemento('div', 'carregando-painel');
+  interno.setAttribute('role', 'status');
+  interno.setAttribute('aria-label', 'Carregando competências de dívidas');
+  interno.appendChild(criarElemento('span', 'esqueleto-linha'));
+  interno.appendChild(criarElemento('span', 'esqueleto-linha'));
+  td.appendChild(interno);
+  tr.appendChild(td);
+  el.corpoCompetencias.appendChild(tr);
+  el.estadoVazioCompetencias.hidden = true;
+  el.resumoCompetencias.textContent = '';
+}
+
+async function carregarCompetenciasMes() {
+  if (modoCompraId) {
+    el.secaoCompetencias.hidden = true;
+    return;
+  }
+  el.secaoCompetencias.hidden = false;
+  mostrarCarregandoCompetencias();
+
+  const hoje = new Date();
+  const de = inicioDoMes(hoje.getFullYear(), hoje.getMonth() + 1);
+  const ate = fimDoMes(hoje.getFullYear(), hoje.getMonth() + 1);
+  el.periodoCompetencias.textContent = `Somente o mês atual (${rotuloMesAtual()}).`;
+
+  try {
+    const [idsComValor, ocorrencias] = await Promise.all([
+      dividas.idsComValor(),
+      parcelas.listarCompetencias({ de, ate })
+    ]);
+
+    // Regra de exibição: a competência tem valor próprio OU a dívida tem
+    // valor/gasto vinculado. Sem isso, não aparece.
+    competenciasAtuais = (ocorrencias || []).filter((ocorrencia) =>
+      (Number(ocorrencia.amount) || 0) > 0 || idsComValor.has(ocorrencia.debt_id)
+    );
+    renderizarCompetencias();
+  } catch (erro) {
+    competenciasAtuais = [];
+    el.corpoCompetencias.innerHTML = '';
+    el.estadoVazioCompetencias.hidden = false;
+    el.dicaVazioCompetencias.textContent = normalizarErro(erro).message;
+    el.resumoCompetencias.textContent = '';
+  }
+}
+
+function renderizarCompetencias() {
+  el.corpoCompetencias.innerHTML = '';
+
+  if (!competenciasAtuais.length) {
+    el.estadoVazioCompetencias.hidden = false;
+    el.dicaVazioCompetencias.textContent =
+      'Dívidas sem valor e sem gasto vinculado não aparecem aqui.';
+    el.resumoCompetencias.textContent = '';
+    return;
+  }
+  el.estadoVazioCompetencias.hidden = true;
+
+  const pagas = competenciasAtuais.filter((o) => o.status === 'paid');
+  const pendentes = competenciasAtuais.filter((o) => o.status === 'pending');
+  const somaPagas = pagas.reduce((total, o) => total + (Number(o.amount) || 0), 0);
+  const somaPendentes = pendentes.reduce((total, o) => total + (Number(o.amount) || 0), 0);
+
+  el.resumoCompetencias.textContent = [
+    `${competenciasAtuais.length} competência(s)`,
+    `${pendentes.length} pendente(s) · ${formatarMoeda(somaPendentes)}`,
+    `${pagas.length} paga(s) · ${formatarMoeda(somaPagas)}`
+  ].join(' · ');
+
+  const fragmento = document.createDocumentFragment();
+  competenciasAtuais.forEach((ocorrencia) => {
+    fragmento.appendChild(renderizarCompetencia(ocorrencia));
+  });
+  el.corpoCompetencias.appendChild(fragmento);
+}
+
+/** Período de referência ("2026-12-01" / "2026-12") em "12/2026". */
+function periodoBR(periodo) {
+  if (!periodo) return '—';
+  const texto = String(periodo);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return `${texto.slice(5, 7)}/${texto.slice(0, 4)}`;
+  if (/^\d{4}-\d{2}$/.test(texto)) return `${texto.slice(5)}/${texto.slice(0, 4)}`;
+  return texto;
+}
+
+function renderizarCompetencia(ocorrencia) {
+  const pago = ocorrencia.status === 'paid';
+  const tr = criarElemento('tr');
+  tr.dataset.ocorrenciaId = ocorrencia.id;
+
+  // 1) Dívida
+  const tdDivida = criarElemento('td');
+  tdDivida.setAttribute('data-label', 'Dívida');
+  const celulaDivida = criarElemento('div', 'item-textos');
+  celulaDivida.appendChild(criarElemento('span', 'item-principal',
+    ocorrencia.title || 'Competência de dívida'));
+  const detalhes = [];
+  if (ocorrencia.subtitle) detalhes.push(ocorrencia.subtitle);
+  if (ocorrencia.category_name) detalhes.push(ocorrencia.category_name);
+  if (detalhes.length) {
+    celulaDivida.appendChild(criarElemento('span', 'item-secundario', detalhes.join(' · ')));
+  }
+  tdDivida.appendChild(celulaDivida);
+  tr.appendChild(tdDivida);
+
+  // 2) Competência (mês de referência)
+  const tdCompetencia = criarElemento('td');
+  tdCompetencia.setAttribute('data-label', 'Competência');
+  tdCompetencia.appendChild(criarElemento('span', null, periodoBR(ocorrencia.reference_period)));
+  tr.appendChild(tdCompetencia);
+
+  // 3) Vencimento
+  const tdVencimento = criarElemento('td');
+  tdVencimento.setAttribute('data-label', 'Vencimento');
+  tdVencimento.appendChild(criarElemento('span', null, dataBR(ocorrencia.due_date)));
+  tr.appendChild(tdVencimento);
+
+  // 4) Valor (recebe o formulário inline de edição)
+  const tdValor = criarElemento('td');
+  tdValor.setAttribute('data-label', 'Valor');
+  const celulaValor = criarElemento('div', 'item-textos celula-valor-competencia');
+  celulaValor.appendChild(criarElemento('span', 'item-valor',
+    (Number(ocorrencia.amount) || 0) > 0 ? formatarMoeda(ocorrencia.amount) : 'Sem valor'));
+  tdValor.appendChild(celulaValor);
+  tr.appendChild(tdValor);
+
+  // 5) Situação
+  const tdSituacao = criarElemento('td');
+  tdSituacao.setAttribute('data-label', 'Situação');
+  const celulaSituacao = criarElemento('div', 'item-textos');
+  celulaSituacao.appendChild(etiquetaSituacao(ocorrencia.status));
+  if (pago && ocorrencia.paid_at) {
+    celulaSituacao.appendChild(criarElemento('span', 'item-secundario',
+      `Pago em ${dataHoraBR(ocorrencia.paid_at)}`));
+  }
+  tdSituacao.appendChild(celulaSituacao);
+  tr.appendChild(tdSituacao);
+
+  // 6) Ações
+  const tdAcao = criarElemento('td');
+  tdAcao.setAttribute('data-label', 'Ações');
+
+  const emCurso = ocorrenciasEmAndamento.has(ocorrencia.id);
+  const btnPagar = criarElemento('button',
+    pago ? 'botao-fantasma botao-pequeno' : 'botao botao-pequeno',
+    pago ? 'Reverter' : 'Marcar paga');
+  btnPagar.type = 'button';
+  btnPagar.setAttribute('aria-label',
+    (pago ? 'Reverter pagamento da competência de ' : 'Marcar paga — competência de ') +
+    dataBR(ocorrencia.due_date));
+  if (emCurso) {
+    btnPagar.disabled = true;
+    btnPagar.setAttribute('aria-busy', 'true');
+  }
+  btnPagar.addEventListener('click', () => {
+    if (ocorrenciasEmAndamento.has(ocorrencia.id)) return;
+    alternarPagamentoOcorrencia(ocorrencia, !pago);
+  });
+  tdAcao.appendChild(btnPagar);
+
+  if (!pago) {
+    const btnEditar = criarElemento('button', 'botao-fantasma botao-pequeno', 'Editar');
+    btnEditar.type = 'button';
+    btnEditar.setAttribute('aria-label', 'Editar competência de ' + dataBR(ocorrencia.due_date));
+    btnEditar.addEventListener('click', () => alternarEdicaoCompetencia(tr, ocorrencia));
+    tdAcao.appendChild(btnEditar);
+  }
+
+  tr.appendChild(tdAcao);
+  return tr;
+}
+
+async function alternarPagamentoOcorrencia(ocorrencia, pago) {
+  if (ocorrenciasEmAndamento.has(ocorrencia.id)) return;
+  ocorrenciasEmAndamento.add(ocorrencia.id);
+  renderizarCompetencias(); // desabilita o botão durante a chamada
+
+  try {
+    const retorno = await parcelas.definirPagamentoOcorrencia(ocorrencia.id, pago);
+    if (retorno && retorno.changed === false) {
+      criarToast('aviso', 'Essa competência já estava nessa situação.');
+    } else if (pago) {
+      criarToast('sucesso', 'Competência marcada como paga.');
+    } else {
+      criarToast('sucesso', 'Pagamento revertido. A competência voltou a ficar pendente.');
+    }
+    await carregarCompetenciasMes();
+  } catch (erro) {
+    criarToast('erro', normalizarErro(erro).message);
+  } finally {
+    ocorrenciasEmAndamento.delete(ocorrencia.id);
+    renderizarCompetencias();
+  }
+}
+
+/** Formulário inline de edição (apenas competências pendentes). */
+function alternarEdicaoCompetencia(tr, ocorrencia) {
+  const existente = tr.querySelector('.form-edicao-ocorrencia');
+  if (existente) {
+    existente.remove();
+    return;
+  }
+  // O formulário vive dentro da célula de Valor: assim ele acompanha o
+  // mesmo cartão/linha nos dois formatos (desktop e celular).
+  const celulaValor = tr.querySelector('.celula-valor-competencia');
+  if (!celulaValor) return;
+
+  const formulario = criarElemento('form', 'form-edicao-ocorrencia');
+
+  const grupoValor = criarElemento('div', 'campo-filtro');
+  grupoValor.appendChild(criarElemento('label', null, 'Valor (R$)'));
+  const inputValor = document.createElement('input');
+  inputValor.type = 'text';
+  inputValor.inputMode = 'decimal';
+  inputValor.value = (Number(ocorrencia.amount) || 0) > 0 ? formatarMoeda(ocorrencia.amount) : '';
+  inputValor.setAttribute('aria-label', 'Novo valor da competência');
+  grupoValor.appendChild(inputValor);
+
+  const grupoData = criarElemento('div', 'campo-filtro');
+  grupoData.appendChild(criarElemento('label', null, 'Vencimento'));
+  const inputData = document.createElement('input');
+  inputData.type = 'date';
+  inputData.value = ocorrencia.due_date;
+  inputData.setAttribute('aria-label', 'Novo vencimento da competência');
+  grupoData.appendChild(inputData);
+
+  const botaoSalvar = criarElemento('button', 'botao botao-pequeno', 'Salvar');
+  botaoSalvar.type = 'submit';
+  const botaoCancelar = criarElemento('button', 'botao-fantasma botao-pequeno', 'Cancelar');
+  botaoCancelar.type = 'button';
+  botaoCancelar.addEventListener('click', () => formulario.remove());
+
+  formulario.appendChild(grupoValor);
+  formulario.appendChild(grupoData);
+  formulario.appendChild(botaoSalvar);
+  formulario.appendChild(botaoCancelar);
+
+  formulario.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    const centavos = inputValor.value.trim() ? paraCentavos(inputValor.value) : null;
+    if (inputValor.value.trim() && (centavos === null || centavos <= 0)) {
+      criarToast('erro', 'Informe um valor válido maior que zero (ou deixe vazio para sem valor).');
+      return;
+    }
+    if (!inputData.value) {
+      criarToast('erro', 'Informe o vencimento.');
+      return;
+    }
+
+    botaoSalvar.disabled = true;
+    botaoSalvar.setAttribute('aria-busy', 'true');
+    try {
+      await parcelas.atualizarOcorrencia(ocorrencia.id, {
+        amount: centavos !== null ? centavosParaNumero(centavos) : null,
+        due_date: inputData.value
+      });
+      criarToast('sucesso', 'Competência atualizada.');
+      await carregarCompetenciasMes();
+    } catch (erro) {
+      criarToast('erro', normalizarErro(erro).message); // motivo real do banco
+      botaoSalvar.disabled = false;
+      botaoSalvar.removeAttribute('aria-busy');
+    }
+  });
+
+  celulaValor.appendChild(formulario);
+  inputValor.focus();
+}
+
+/* -----------------------------------------------------------------------------
  * Renderização
  * --------------------------------------------------------------------------- */
 function renderizarLista() {
@@ -406,7 +711,7 @@ function criarBotaoAcao(linha) {
   botao.type = 'button';
   botao.textContent = pago ? 'Reverter' : 'Marcar paga';
   botao.setAttribute('aria-label',
-    (pago ? 'Reverter pagamento da parcela ' : 'Marcar como paga a parcela ') +
+    (pago ? 'Reverter pagamento da parcela ' : 'Marcar paga — parcela ') +
     (linha.installment_number ? `${linha.installment_number}/${linha.installments_total}` : linha.title));
 
   if (emAndamento.has(linha.id)) {
@@ -659,11 +964,21 @@ function registrarEventos() {
         el.formFiltros.hidden = false;
         criarToast('erro', normalizarErro(erro).message);
       }
-    } else if (compra) {
-      el.subtituloPagina.textContent = 'Identificador de compra inválido — exibindo todas as parcelas.';
+    } else {
+      // Modo geral: os filtros da agenda ficam visíveis (a agenda abre no mês
+      // atual e o usuário pode ampliar a janela ou filtrar por situação).
+      el.formFiltros.hidden = false;
+      if (compra) {
+        el.subtituloPagina.textContent = 'Identificador de compra inválido — exibindo todas as parcelas.';
+      }
     }
 
-    await carregarParcelas();
+    // Agenda e competências vêm de consultas independentes: buscar em paralelo
+    // encurta a espera até a tela ficar completa.
+    await Promise.all([
+      carregarParcelas(),
+      carregarCompetenciasMes()
+    ]);
   } catch (erro) {
     const traduzido = normalizarErro(erro);
     acaoRecuperacao = 'repetir';

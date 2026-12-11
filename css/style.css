@@ -198,12 +198,11 @@ strong { font-weight: var(--peso-semibold); }
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  color: #fff;
+  color: var(--destaque-contraste);
   background: var(--destaque-forte);
   font-size: .84rem;
   font-weight: var(--peso-bold);
 }
-:root[data-theme="escuro"] .usuario-chip .avatar { color: #06251c; }
 .usuario-chip .dados { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .usuario-chip .nome {
   max-width: 210px;
@@ -345,13 +344,13 @@ strong { font-weight: var(--peso-semibold); }
   transition: background var(--transicao-rapida), border-color var(--transicao-rapida), color var(--transicao-rapida), transform var(--transicao-rapida);
 }
 .botao {
-  color: #fff;
+  color: var(--destaque-contraste);
   background: var(--destaque);
   border-color: var(--destaque);
   box-shadow: 0 1px 2px rgba(7, 59, 46, .18);
 }
 .botao:hover {
-  color: #fff;
+  color: var(--destaque-contraste);
   background: var(--destaque-forte);
   border-color: var(--destaque-forte);
   text-decoration: none;
@@ -387,6 +386,12 @@ strong { font-weight: var(--peso-semibold); }
   color: var(--texto);
   background: var(--superficie-alta);
   text-decoration: none;
+}
+/* Botão-fantasma usado como alternador (ex.: "Todos os meses"). */
+.botao-fantasma[aria-pressed="true"] {
+  color: var(--destaque-texto);
+  background: var(--destaque-suave);
+  border-color: color-mix(in srgb, var(--destaque) 35%, transparent);
 }
 .botao-pequeno { min-height: 36px; padding: 7px 11px; font-size: .77rem; border-radius: 9px; }
 .botao:disabled,
@@ -589,7 +594,7 @@ strong { font-weight: var(--peso-semibold); }
   color: inherit;
   background: transparent;
 }
-.filtro-chip button:hover { color: #fff; background: var(--destaque); }
+.filtro-chip button:hover { color: var(--destaque-contraste); background: var(--destaque); }
 
 /* -----------------------------------------------------------------------------
    6. SUPERFÍCIES, INDICADORES E PAINÉIS
@@ -620,6 +625,34 @@ strong { font-weight: var(--peso-semibold); }
 }
 .painel-acoes { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .painel-corpo { min-width: 0; padding: 0 20px 20px; }
+
+/* Alternador compacto (Mês atual × Total) usado no cabeçalho dos painéis. */
+.alternador-mini {
+  display: inline-flex;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-completo);
+  background: var(--fundo-alto);
+}
+.alternador-mini button {
+  border: 0;
+  background: transparent;
+  color: var(--texto-suave);
+  font: inherit;
+  font-size: .72rem;
+  font-weight: var(--peso-semibold);
+  padding: 5px 10px;
+  cursor: pointer;
+  transition: background var(--transicao-rapida), color var(--transicao-rapida);
+}
+.alternador-mini button + button { border-left: 1px solid var(--borda); }
+.alternador-mini button:hover { color: var(--destaque-texto); background: var(--destaque-suave); }
+.alternador-mini button.ativo,
+.alternador-mini button[aria-pressed="true"] {
+  color: var(--destaque-contraste);
+  background: var(--destaque);
+}
 
 .grade-cartoes {
   display: grid;
@@ -882,6 +915,24 @@ strong { font-weight: var(--peso-semibold); }
 .etiqueta-atrasado { color: var(--erro-texto); background: var(--erro-fundo); }
 .etiqueta-parcial { color: var(--destaque-texto); background: var(--destaque-suave); }
 
+/* Competências de dívidas: edição inline dentro da célula de valor, para que
+   o formulário acompanhe a mesma linha/cartão nos dois formatos. */
+.celda-valor-competencia { gap: 6px; }
+.form-edicao-ocorrencia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px;
+  background: var(--superficie-alta);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+}
+.form-edicao-ocorrencia .campo-filtro { flex: 1 1 120px; }
+.form-edicao-ocorrencia .botao { flex: 0 0 auto; }
+
 .tabela-responsiva {
   width: 100%;
   min-width: 0;
@@ -1119,6 +1170,9 @@ strong { font-weight: var(--peso-semibold); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Indicador "+N" de excesso de marcadores: desenhado por CSS para não entrar
+   no texto da célula (o nome acessível do botão continua igual ao texto). */
+.cal-total-dia.mais::after { content: "+" attr(data-mais); }
 .cal-detalhes { margin: 0; }
 .cal-mes-titulo { margin-bottom: 10px; color: var(--texto); font-size: .95rem; font-weight: var(--peso-bold); }
 .cal-grupo-dia { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--borda); }
@@ -1248,6 +1302,8 @@ body[data-pagina="dashboard"] .conteudo {
     padding: 13px;
   }
   .barra-filtros > button { width: 100%; }
+  /* Campos longos (busca por texto) ocupam a linha inteira. */
+  .barra-filtros > .filtro-largo { grid-column: 1 / -1; }
   .campo-filtro { flex: none; }
   .campo-filtro label { font-size: .7rem; }
   .campo-filtro input,
@@ -1428,11 +1484,18 @@ body[data-pagina="dashboard"] .conteudo {
   .tabela-responsiva tbody td:last-child::before { width: 100%; margin-bottom: 1px; }
   .tabela-responsiva tbody td:last-child > button,
   .tabela-responsiva tbody td:last-child > a { flex: 1 1 auto; min-width: 0; }
+  /* No celular as ações ganham moldura: precisam parecer botões, não texto. */
+  .tabela-responsiva tbody td:last-child .botao-fantasma {
+    color: var(--texto);
+    background: var(--superficie-alta);
+    border-color: var(--borda);
+  }
   .tabela-responsiva tbody td[colspan] { display: block; padding: 12px 4px; }
   .tabela-responsiva tbody td[colspan]::before { content: none; }
 
   /* Alvos de toque: nenhum botão fica com menos de 44px no celular. */
   .botao-pequeno { min-height: 44px; padding: 9px 14px; }
+  .alternador-mini button { min-height: 44px; padding: 8px 16px; font-size: .78rem; }
 
   .usuario-chip .dados { display: none; }
   .usuario-chip { border: 0; background: transparent; padding: 0; }
@@ -1485,10 +1548,14 @@ body[data-pagina="dashboard"] .conteudo {
   .cartao-indicador { min-height: 108px; padding: 12px; }
   .cartao-valor { font-size: clamp(.98rem, 4.6vw, 1.2rem); }
   .cartao-detalhe { font-size: .64rem; }
-  .barra-filtros { grid-template-columns: minmax(0, 1fr); }
+  .barra-filtros { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  /* No celular os filtros ficam em duas colunas: menos rolagem até o conteúdo. */
+  .barra-filtros > button.botao,
+  .barra-filtros > button.botao-secundario { grid-column: 1 / -1; }
+  .barra-filtros > .filtro-largo { grid-column: 1 / -1; }
   .cal-celula { min-height: 50px; padding: 3px 2px; }
   .cal-total-dia { display: none; }
-  .cal-numero { font-size: .68rem; }
+  .cal-numero { font-size: .74rem; }
   .cal-marcadores { gap: 2px; }
   .cal-ponto { width: 4px; height: 4px; }
   .navegacao-inferior { padding-inline: 3px; }

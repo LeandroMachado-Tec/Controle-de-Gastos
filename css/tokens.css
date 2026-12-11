@@ -62,6 +62,9 @@
   --destaque-forte:   var(--verde-800);
   --destaque-suave:   var(--verde-50);
   --destaque-texto:   var(--verde-800);
+  /* Texto legível SOBRE o fundo de destaque (botões primários). No tema
+     escuro o verde é claro e o texto precisa ser escuro (WCAG AA). */
+  --destaque-contraste: #ffffff;
 
   --sucesso:          #147a57;
   --sucesso-fundo:    #e3f3eb;
@@ -164,6 +167,7 @@
   --destaque-forte:  #89dfc2;
   --destaque-suave:  #14312a;
   --destaque-texto:  #b9f2df;
+  --destaque-contraste: #06251c;
 
   --sucesso:         #56c99b;
   --sucesso-fundo:   #123128;
@@ -212,6 +216,7 @@
     --destaque-forte:  #89dfc2;
     --destaque-suave:  #14312a;
     --destaque-texto:  #b9f2df;
+    --destaque-contraste: #06251c;
 
     --sucesso:         #56c99b;
     --sucesso-fundo:   #123128;

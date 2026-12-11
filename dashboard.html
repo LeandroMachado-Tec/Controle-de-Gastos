@@ -159,18 +159,18 @@
         </div>
 
         <div class="campo-filtro">
-          <label for="filtro-empresa">Empresa/estabelecimento</label>
-          <input type="search" id="filtro-empresa" name="empresa"
-                 placeholder="Ex.: Nubank, Claro…" autocomplete="off">
-        </div>
-
-        <div class="campo-filtro">
           <label for="filtro-status">Status</label>
           <select id="filtro-status" name="status">
             <option value="">Todos</option>
             <option value="pending">Pendente</option>
             <option value="paid">Pago</option>
           </select>
+        </div>
+
+        <div class="campo-filtro filtro-largo">
+          <label for="filtro-empresa">Empresa/estabelecimento</label>
+          <input type="search" id="filtro-empresa" name="empresa"
+                 placeholder="Ex.: Nubank, Claro…" autocomplete="off">
         </div>
 
         <button type="submit" class="botao" id="btn-aplicar"
@@ -296,6 +296,11 @@
           <article class="cartao-painel" aria-labelledby="titulo-grafico-donut">
             <div class="painel-cabecalho">
               <h3 class="painel-titulo" id="titulo-grafico-donut">Pago × pendente</h3>
+              <!-- Escopo do gráfico: mês selecionado (padrão) ou todos os períodos. -->
+              <div class="alternador-mini" role="group" aria-label="Escopo do gráfico pago x pendente">
+                <button type="button" id="btn-donut-mes" class="ativo" aria-pressed="true">Mês</button>
+                <button type="button" id="btn-donut-total" aria-pressed="false">Total</button>
+              </div>
             </div>
             <div class="painel-corpo">
               <div class="container-grafico" id="grafico-donut">

@@ -31,8 +31,7 @@ import {
   requireAuth,
   logout,
   normalizarErro,
-  callRpc,
-  obterCliente
+  callRpc
 } from './supabase.js';
 
 import { categorias, dividas, paraCentavos, centavosParaNumero } from './api.js';
@@ -84,13 +83,6 @@ const el = {
   campoDescricao: $('campo-descricao'),
   btnCancelar: $('btn-cancelar-divida'),
   btnSalvar: $('btn-salvar-divida'),
-  modalOcorrencias: $('modal-ocorrencias'),
-  tituloOcorrencias: $('titulo-ocorrencias'),
-  infoDivida: $('info-divida-ocorrencias'),
-  mensagemOcorrencias: $('mensagem-ocorrencias'),
-  btnGerar: $('btn-gerar-competencias'),
-  listaOcorrencias: $('lista-ocorrencias'),
-  btnFecharOcorrencias: $('btn-fechar-ocorrencias'),
   modalExcluir: $('modal-excluir-divida'),
   excluirResumo: $('excluir-divida-resumo'),
   mensagemExcluir: $('mensagem-excluir-divida'),
@@ -105,7 +97,6 @@ const el = {
 let numeroRequisicao = 0;
 let dividasCarregadas = [];      // linhas reais de v_debt_summary
 let dividaEmEdicao = null;       // uuid quando editando
-let dividaOcorrencias = null;    // dívida aberta no modal de competências
 let dividaSendoExcluida = null;  // { id, company }
 let categoriasCache = null;
 let acaoRecuperacao = 'repetir';
@@ -271,11 +262,6 @@ function renderizarLinha(linha) {
 
   const tdAcoes = criarElemento('td');
   tdAcoes.setAttribute('data-label', 'Ações');
-
-  const btnOcorrencias = criarElemento('button', 'botao-secundario botao-pequeno', 'Competências');
-  btnOcorrencias.type = 'button';
-  btnOcorrencias.addEventListener('click', () => abrirOcorrencias(linha));
-  tdAcoes.appendChild(btnOcorrencias);
 
   const btnEditar = criarElemento('button', 'botao-fantasma botao-pequeno', 'Editar');
   btnEditar.type = 'button';
@@ -647,249 +633,6 @@ async function confirmarExclusao() {
 }
 
 /* -----------------------------------------------------------------------------
- * Competências (v_agenda kind='debt_occurrence' + RPCs)
- * --------------------------------------------------------------------------- */
-function abrirOcorrencias(linha) {
-  dividaOcorrencias = linha;
-  el.tituloOcorrencias.textContent = `Competências — ${linha.company}`;
-  const partes = [ROTULO_PERIODICIDADE[linha.periodicity] || linha.periodicity];
-  if (linha.amount) partes.push(formatarMoeda(linha.amount));
-  partes.push(`${linha.occurrences_paid}/${linha.occurrences_count} pagas`);
-  el.infoDivida.textContent = partes.join(' · ');
-
-  ultimoFoco = document.activeElement;
-  el.modalOcorrencias.hidden = false;
-  document.addEventListener('keydown', teclaEscOcorrencias);
-  carregarOcorrencias();
-}
-
-function fecharOcorrencias() {
-  el.modalOcorrencias.hidden = true;
-  document.removeEventListener('keydown', teclaEscOcorrencias);
-  dividaOcorrencias = null;
-  if (ultimoFoco && typeof ultimoFoco.focus === 'function') ultimoFoco.focus();
-  carregarDividas(); // listagem reflete pagamentos feitos
-}
-
-function teclaEscOcorrencias(evento) {
-  if (evento.key === 'Escape' && !el.modalOcorrencias.hidden) fecharOcorrencias();
-}
-
-function definirMensagemOcorrencias(tipo, texto) {
-  definirMensagem(el.mensagemOcorrencias, tipo, texto);
-}
-
-async function carregarOcorrencias() {
-  if (!dividaOcorrencias) return;
-  el.listaOcorrencias.innerHTML = '';
-  const carregando = criarElemento('li', 'carregando-painel');
-  carregando.setAttribute('role', 'status');
-  carregando.setAttribute('aria-label', 'Carregando competências');
-  carregando.appendChild(criarElemento('span', 'esqueleto-linha'));
-  el.listaOcorrencias.appendChild(carregando);
-
-  try {
-    const client = await obterCliente();
-    const { data, error } = await client
-      .from('v_agenda')
-      .select('id, kind, due_date, status, amount, paid_at, title, reference_period, occurrence_id')
-      .eq('kind', 'debt_occurrence')
-      .eq('debt_id', dividaOcorrencias.debt_id)
-      .order('due_date', { ascending: true });
-
-    if (error) throw normalizarErro(error);
-    el.listaOcorrencias.innerHTML = '';
-
-    const competencias = data || [];
-    if (!competencias.length) {
-      const vazio = criarElemento('li', 'estado-vazio');
-      const icone = criarElemento('span', 'icone-estado');
-      icone.setAttribute('aria-hidden', 'true');
-      vazio.appendChild(icone);
-      vazio.appendChild(criarElemento('p', 'titulo-estado', 'Nenhuma competência gerada ainda.'));
-      el.listaOcorrencias.appendChild(vazio);
-      return;
-    }
-
-    competencias.forEach((competencia) => {
-      el.listaOcorrencias.appendChild(renderizarOcorrencia(competencia));
-    });
-  } catch (erro) {
-    definirMensagemOcorrencias('erro', normalizarErro(erro).message);
-  }
-}
-
-function renderizarOcorrencia(competencia) {
-  const pago = competencia.status === 'paid';
-  const li = criarElemento('li', 'item-lancamento');
-  li.dataset.ocorrenciaId = competencia.id;
-
-  const textos = criarElemento('div', 'item-textos');
-  textos.appendChild(criarElemento('span', 'item-principal',
-    `Vencimento ${dataBR(competencia.due_date)}`));
-  const secundarios = [`Competência ${dataBR(competencia.reference_period)}`];
-  if (pago && competencia.paid_at) {
-    const pagoData = new Date(competencia.paid_at);
-    secundarios.push(`Pago em ${pagoData.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`);
-  }
-  textos.appendChild(criarElemento('span', 'item-secundario', secundarios.join(' · ')));
-  li.appendChild(textos);
-
-  const direita = criarElemento('div', 'item-textos');
-  direita.style.textAlign = 'right';
-  direita.appendChild(criarElemento('span', 'item-valor',
-    competencia.amount ? formatarMoeda(competencia.amount) : 'Sem valor'));
-  direita.appendChild(criarElemento('span',
-    `etiqueta ${pago ? 'etiqueta-pago' : 'etiqueta-pendente'}`,
-    pago ? 'Paga' : 'Pendente'));
-
-  const acoes = criarElemento('div');
-  acoes.style.marginTop = '6px';
-
-  const btnPagar = criarElemento('button', pago ? 'botao-fantasma botao-pequeno' : 'botao botao-pequeno');
-  btnPagar.type = 'button';
-  btnPagar.textContent = pago ? 'Reverter' : 'Marcar paga';
-  btnPagar.setAttribute('aria-label',
-    (pago ? 'Reverter pagamento da competência de ' : 'Marcar como paga a competência de ') +
-    dataBR(competencia.due_date));
-  btnPagar.addEventListener('click', () => alternarPagamento(competencia, !pago));
-  acoes.appendChild(btnPagar);
-
-  if (!pago) {
-    const btnEditar = criarElemento('button', 'botao-fantasma botao-pequeno', 'Editar');
-    btnEditar.type = 'button';
-    btnEditar.setAttribute('aria-label', 'Editar competência de ' + dataBR(competencia.due_date));
-    btnEditar.addEventListener('click', () => alternarEdicao(li, competencia));
-    acoes.appendChild(btnEditar);
-  }
-
-  direita.appendChild(acoes);
-  li.appendChild(direita);
-  return li;
-}
-
-/** Formulário inline de edição (apenas competências pendentes). */
-function alternarEdicao(li, competencia) {
-  if (li.querySelector('.form-edicao-ocorrencia')) {
-    li.querySelector('.form-edicao-ocorrencia').remove();
-    return;
-  }
-
-  const formulario = criarElemento('form', 'form-edicao-ocorrencia');
-  formulario.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:10px;width:100%';
-
-  const grupoValor = criarElemento('div', 'campo-filtro');
-  grupoValor.appendChild(criarElemento('label', null, 'Valor (R$)'));
-  const inputValor = document.createElement('input');
-  inputValor.type = 'text';
-  inputValor.inputMode = 'decimal';
-  inputValor.value = competencia.amount ? formatarMoeda(competencia.amount) : '';
-  inputValor.setAttribute('aria-label', 'Novo valor da competência');
-  grupoValor.appendChild(inputValor);
-
-  const grupoData = criarElemento('div', 'campo-filtro');
-  grupoData.appendChild(criarElemento('label', null, 'Vencimento'));
-  const inputData = document.createElement('input');
-  inputData.type = 'date';
-  inputData.value = competencia.due_date;
-  inputData.setAttribute('aria-label', 'Novo vencimento da competência');
-  grupoData.appendChild(inputData);
-
-  const botaoSalvar = criarElemento('button', 'botao botao-pequeno', 'Salvar');
-  botaoSalvar.type = 'submit';
-  const botaoCancelar = criarElemento('button', 'botao-fantasma botao-pequeno', 'Cancelar');
-  botaoCancelar.type = 'button';
-  botaoCancelar.addEventListener('click', () => formulario.remove());
-
-  formulario.appendChild(grupoValor);
-  formulario.appendChild(grupoData);
-  formulario.appendChild(botaoSalvar);
-  formulario.appendChild(botaoCancelar);
-
-  formulario.addEventListener('submit', async (evento) => {
-    evento.preventDefault();
-    const centavos = inputValor.value.trim() ? paraCentavos(inputValor.value) : null;
-    if (inputValor.value.trim() && (centavos === null || centavos <= 0)) {
-      definirMensagemOcorrencias('erro', 'Informe um valor válido maior que zero (ou vazio para manter).');
-      return;
-    }
-    if (!inputData.value) {
-      definirMensagemOcorrencias('erro', 'Informe o vencimento.');
-      return;
-    }
-
-    botaoSalvar.disabled = true;
-    botaoSalvar.setAttribute('aria-busy', 'true');
-    try {
-      await callRpc('update_occurrence', {
-        p_id: competencia.id,
-        p_amount: centavos !== null ? centavosParaNumero(centavos) : null,
-        p_due_date: inputData.value
-      });
-      definirMensagemOcorrencias('', '');
-      criarToast('sucesso', 'Competência atualizada.');
-      await carregarOcorrencias();
-    } catch (erro) {
-      const traduzido = normalizarErro(erro);
-      definirMensagemOcorrencias('erro', traduzido.message); // ex.: competência paga, mês duplicado
-      botaoSalvar.disabled = false;
-      botaoSalvar.removeAttribute('aria-busy');
-    }
-  });
-
-  li.appendChild(formulario);
-  inputValor.focus();
-}
-
-async function alternarPagamento(competencia, pago) {
-  const li = el.listaOcorrencias.querySelector(`li[data-ocorrencia-id="${competencia.id}"]`);
-  const botao = li ? li.querySelector('button') : null;
-  if (botao) {
-    botao.disabled = true;
-    botao.setAttribute('aria-busy', 'true');
-  }
-
-  try {
-    const retorno = await callRpc('set_occurrence_paid', { p_id: competencia.id, p_paid: pago });
-    if (retorno.changed === false) {
-      criarToast('aviso', 'Essa competência já estava nessa situação.');
-    } else if (pago) {
-      criarToast('sucesso', 'Competência marcada como paga.');
-    } else {
-      criarToast('sucesso', 'Pagamento revertido. A competência voltou a ficar pendente.');
-    }
-    definirMensagemOcorrencias('', '');
-    await carregarOcorrencias();
-  } catch (erro) {
-    const traduzido = normalizarErro(erro);
-    definirMensagemOcorrencias('erro', traduzido.message); // motivo real do banco
-    if (botao) {
-      botao.disabled = false;
-      botao.removeAttribute('aria-busy');
-    }
-  }
-}
-
-async function gerarCompetencias() {
-  if (!dividaOcorrencias) return;
-  el.btnGerar.disabled = true;
-  el.btnGerar.setAttribute('aria-busy', 'true');
-  definirMensagemOcorrencias('', '');
-  try {
-    // A RPC com sufixo _bounded respeita o prazo (duração) definido na dívida.
-    const criadas = await dividas.gerarCompetencias(dividaOcorrencias.debt_id, null);
-    criarToast('sucesso',
-      criadas > 0 ? `${criadas} nova(s) competência(s) gerada(s).` : 'Nenhuma competência nova a gerar.');
-    await carregarOcorrencias();
-  } catch (erro) {
-    definirMensagemOcorrencias('erro', normalizarErro(erro).message);
-  } finally {
-    el.btnGerar.disabled = false;
-    el.btnGerar.removeAttribute('aria-busy');
-  }
-}
-
-/* -----------------------------------------------------------------------------
  * Eventos e inicialização
  * --------------------------------------------------------------------------- */
 /* -----------------------------------------------------------------------------
@@ -927,12 +670,6 @@ function registrarEventos() {
     if (evento.target === el.modalDivida) fecharModal();
   });
   el.campoPeriodicidade.addEventListener('change', atualizarCamposPorPeriodicidade);
-
-  el.btnFecharOcorrencias.addEventListener('click', fecharOcorrencias);
-  el.modalOcorrencias.addEventListener('click', (evento) => {
-    if (evento.target === el.modalOcorrencias) fecharOcorrencias();
-  });
-  el.btnGerar.addEventListener('click', gerarCompetencias);
 
   el.btnConfirmarExcluir.addEventListener('click', confirmarExclusao);
   el.btnCancelarExcluir.addEventListener('click', fecharModalExclusao);

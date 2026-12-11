@@ -118,7 +118,7 @@
 
       <!-- ===================== BARRA DE FERRAMENTAS ===================== -->
       <div class="barra-filtros" role="search" aria-label="Pesquisa e filtros de gastos">
-        <div class="campo-filtro" style="flex:2 1 220px">
+        <div class="campo-filtro filtro-largo" style="flex:2 1 220px">
           <label for="campo-busca">Pesquisar</label>
           <input type="search" id="campo-busca" placeholder="Descrição ou local…"
                  autocomplete="off" maxlength="60">
@@ -134,6 +134,16 @@
             <option value="paid">Quitadas</option>
           </select>
         </div>
+
+        <div class="campo-filtro">
+          <label for="filtro-mes-gastos">Mês da compra</label>
+          <!-- Abre no mês atual; gastos de meses anteriores ficam ocultos
+               até o usuário trocar o mês ou usar "Todos os meses". -->
+          <input type="month" id="filtro-mes-gastos">
+        </div>
+
+        <button type="button" id="btn-todos-meses" class="botao-fantasma botao-pequeno"
+                aria-pressed="false">Todos os meses</button>
 
         <div class="campo-filtro">
           <label for="filtro-ordem">Ordenar por</label>
@@ -195,7 +205,7 @@
           <div id="estado-vazio-gastos" class="estado-vazio" hidden>
             <span class="icone-estado" aria-hidden="true"></span>
             <p class="titulo-estado">Nenhum gasto encontrado</p>
-            <p>Cadastre seu primeiro gasto com o botão “Novo gasto”.</p>
+            <p id="estado-vazio-gastos-dica">Cadastre seu primeiro gasto com o botão “Novo gasto”.</p>
           </div>
         </div>
       </section>

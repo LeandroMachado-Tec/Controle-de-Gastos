@@ -1,0 +1,11 @@
+# Arquivos e pastas que NÃO devem ser publicados no Vercel.
+# (o app é estático; o harness de testes só é útil em desenvolvimento)
+
+tests/
+database/
+docs/
+
+# Sistema
+.git
+.gitignore
+*.log
