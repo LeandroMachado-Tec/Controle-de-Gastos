@@ -650,9 +650,17 @@ strong { font-weight: var(--peso-semibold); }
 .alternador-mini button:hover { color: var(--destaque-texto); background: var(--destaque-suave); }
 .alternador-mini button.ativo,
 .alternador-mini button[aria-pressed="true"] {
+<<<<<<< HEAD
   color: var(--destaque-contraste);
   background: var(--destaque);
 }
+=======
+  color: #fff;
+  background: var(--destaque);
+}
+:root[data-theme="escuro"] .alternador-mini button.ativo,
+:root[data-theme="escuro"] .alternador-mini button[aria-pressed="true"] { color: #06251c; }
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
 
 .grade-cartoes {
   display: grid;

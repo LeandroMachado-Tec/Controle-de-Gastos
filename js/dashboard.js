@@ -91,7 +91,11 @@ let ultimosTotais = null;       // cache pára re-render dos gráficos na troca 
 let acaoRecuperacao = 'repetir';// 'repetir' | 'login' (botão do estado de erro)
 let categoriasCache = null;     // cache da consulta a public.categories (1 chamada)
 let escopoDonut = 'mes';        // 'mes' (período filtrado) | 'total' (todos os períodos)
+<<<<<<< HEAD
 let totalPagoPendenteCache = null; // { paid, pending } — agregado sem período (uso eventual)
+=======
+let totalPagoPendenteCache = null; // { paid, pending } — agregado global (1 consulta)
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
 let carregandoTotalPagoPendente = false;
 const CHAVE_TEMA = 'theme';     // preferência de UI (nunca dado financeiro)
 
@@ -487,6 +491,7 @@ function renderizarGraficos(totais) {
  *   • 'mes'   → pagos e pendentes DO PERÍODO/filtros atuais (padrão), usando
  *               os mesmos totais dos indicadores (payments.total_paid_period
  *               e pending.total_pending_period);
+<<<<<<< HEAD
  *   • 'total' → o MESMO agregado sem o recorte de período (paid_vs_pending da
  *               RPC), mantendo os demais filtros da tela.
  * O agregado "Total" já vem na resposta que o painel busca: trocar o escopo
@@ -499,12 +504,28 @@ function renderizarDonut(totais) {
   // Enquanto o agregado "Total" não chegou, não desenha um donut enganoso
   // com zeros: mantém o esqueleto (ou o estado de erro já exibido).
   if (escopoDonut === 'total' && !totalDoPeriodo && !totalPagoPendenteCache) {
+=======
+ *   • 'total' → agregado de todas as parcelas e competências do usuário.
+ * O total é carregado uma única vez e reaproveitado (troca de tema,
+ * redimensionamento e re-render dos outros gráficos não refazem a consulta).
+ */
+function renderizarDonut(totais) {
+  // Enquanto o agregado "Total" não chegou, não desenha um donut enganoso
+  // com zeros: mantém o esqueleto (ou o estado de erro já exibido).
+  if (escopoDonut === 'total' && !totalPagoPendenteCache) {
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
     if (carregandoTotalPagoPendente) el.graficoDonut.innerHTML = ESQUELETO_GRAFICO;
     return;
   }
 
+<<<<<<< HEAD
   const pagoPend = escopoDonut === 'total'
     ? (totalDoPeriodo || totalPagoPendenteCache)
+=======
+  const cores = coresDosGraficos();
+  const pagoPend = escopoDonut === 'total'
+    ? totalPagoPendenteCache
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
     : {
         // paid_vs_pending é global; para o recorte do período usamos os
         // totais por período que o próprio dashboard_totals devolve.
@@ -549,6 +570,7 @@ function mostrarErroDonut(mensagem) {
   el.graficoDonut.appendChild(vazio);
 }
 
+<<<<<<< HEAD
 /** Agregado sem recorte de período (paid_vs_pending) presente nos totais. */
 function totalGlobalDeTotais(totais) {
   const agregado = totais && totais.paid_vs_pending;
@@ -559,6 +581,8 @@ function totalGlobalDeTotais(totais) {
   };
 }
 
+=======
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
 async function selecionarEscopoDonut(escopo) {
   if (escopo !== 'mes' && escopo !== 'total') return;
   if (escopo === 'total' && carregandoTotalPagoPendente) return;
@@ -567,9 +591,13 @@ async function selecionarEscopoDonut(escopo) {
   escopoDonut = escopo;
   atualizarBotoesEscopo();
 
+<<<<<<< HEAD
   if (escopo === 'total' && !totalGlobalDeTotais(ultimosTotais) && !totalPagoPendenteCache) {
     // Caminho raro: a resposta do painel ainda não chegou (ou veio sem o
     // agregado). Busca o total uma única vez e guarda em cache.
+=======
+  if (escopo === 'total' && !totalPagoPendenteCache && !carregandoTotalPagoPendente) {
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
     carregandoTotalPagoPendente = true;
     el.graficoDonut.innerHTML = ESQUELETO_GRAFICO;
     try {

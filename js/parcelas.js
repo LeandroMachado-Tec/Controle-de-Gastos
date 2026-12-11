@@ -77,7 +77,11 @@ const el = {
   secaoCompetencias: $('secao-competencias'),
   resumoCompetencias: $('resumo-competencias'),
   periodoCompetencias: $('periodo-competencias'),
+<<<<<<< HEAD
   corpoCompetencias: $('corpo-competencias'),
+=======
+  listaCompetencias: $('lista-competencias'),
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
   estadoVazioCompetencias: $('estado-vazio-competencias'),
   dicaVazioCompetencias: $('dica-vazio-competencias'),
   modalReverter: $('modal-reverter'),
@@ -337,6 +341,7 @@ function rotuloMesAtual() {
 }
 
 function mostrarCarregandoCompetencias() {
+<<<<<<< HEAD
   el.corpoCompetencias.innerHTML = '';
   const tr = criarElemento('tr');
   const td = criarElemento('td');
@@ -349,6 +354,15 @@ function mostrarCarregandoCompetencias() {
   td.appendChild(interno);
   tr.appendChild(td);
   el.corpoCompetencias.appendChild(tr);
+=======
+  el.listaCompetencias.innerHTML = '';
+  const li = criarElemento('li', 'carregando-painel');
+  li.setAttribute('role', 'status');
+  li.setAttribute('aria-label', 'Carregando competências de dívidas');
+  li.appendChild(criarElemento('span', 'esqueleto-linha'));
+  li.appendChild(criarElemento('span', 'esqueleto-linha'));
+  el.listaCompetencias.appendChild(li);
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
   el.estadoVazioCompetencias.hidden = true;
   el.resumoCompetencias.textContent = '';
 }
@@ -380,7 +394,11 @@ async function carregarCompetenciasMes() {
     renderizarCompetencias();
   } catch (erro) {
     competenciasAtuais = [];
+<<<<<<< HEAD
     el.corpoCompetencias.innerHTML = '';
+=======
+    el.listaCompetencias.innerHTML = '';
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
     el.estadoVazioCompetencias.hidden = false;
     el.dicaVazioCompetencias.textContent = normalizarErro(erro).message;
     el.resumoCompetencias.textContent = '';
@@ -388,7 +406,11 @@ async function carregarCompetenciasMes() {
 }
 
 function renderizarCompetencias() {
+<<<<<<< HEAD
   el.corpoCompetencias.innerHTML = '';
+=======
+  el.listaCompetencias.innerHTML = '';
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
 
   if (!competenciasAtuais.length) {
     el.estadoVazioCompetencias.hidden = false;
@@ -414,6 +436,7 @@ function renderizarCompetencias() {
   competenciasAtuais.forEach((ocorrencia) => {
     fragmento.appendChild(renderizarCompetencia(ocorrencia));
   });
+<<<<<<< HEAD
   el.corpoCompetencias.appendChild(fragmento);
 }
 
@@ -424,10 +447,14 @@ function periodoBR(periodo) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return `${texto.slice(5, 7)}/${texto.slice(0, 4)}`;
   if (/^\d{4}-\d{2}$/.test(texto)) return `${texto.slice(5)}/${texto.slice(0, 4)}`;
   return texto;
+=======
+  el.listaCompetencias.appendChild(fragmento);
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
 }
 
 function renderizarCompetencia(ocorrencia) {
   const pago = ocorrencia.status === 'paid';
+<<<<<<< HEAD
   const tr = criarElemento('tr');
   tr.dataset.ocorrenciaId = ocorrencia.id;
 
@@ -482,6 +509,42 @@ function renderizarCompetencia(ocorrencia) {
   // 6) Ações
   const tdAcao = criarElemento('td');
   tdAcao.setAttribute('data-label', 'Ações');
+=======
+  const li = criarElemento('li', 'item-lancamento');
+  li.dataset.ocorrenciaId = ocorrencia.id;
+
+  const textos = criarElemento('div', 'item-textos');
+  textos.appendChild(criarElemento('span', 'item-principal',
+    ocorrencia.title || 'Competência de dívida'));
+
+  const secundarios = [];
+  if (ocorrencia.subtitle) secundarios.push(ocorrencia.subtitle);
+  if (ocorrencia.reference_period) {
+    secundarios.push(`Competência ${dataBR(ocorrencia.reference_period)}`);
+  }
+  if (ocorrencia.category_name) secundarios.push(ocorrencia.category_name);
+  secundarios.push(`Vence ${dataBR(ocorrencia.due_date)}`);
+  textos.appendChild(criarElemento('span', 'item-secundario', secundarios.join(' · ')));
+  li.appendChild(textos);
+
+  const direita = criarElemento('div', 'item-textos');
+  direita.style.textAlign = 'right';
+  direita.appendChild(criarElemento('span', 'item-valor',
+    (Number(ocorrencia.amount) || 0) > 0 ? formatarMoeda(ocorrencia.amount) : 'Sem valor'));
+
+  const linhaSituacao = criarElemento('div', 'item-textos');
+  linhaSituacao.style.alignItems = 'flex-end';
+  linhaSituacao.appendChild(etiquetaSituacao(ocorrencia.status));
+  if (pago && ocorrencia.paid_at) {
+    linhaSituacao.appendChild(criarElemento('span', 'item-secundario',
+      `Pago em ${dataHoraBR(ocorrencia.paid_at)}`));
+  }
+  direita.appendChild(linhaSituacao);
+
+  const acoes = criarElemento('div', 'painel-acoes');
+  acoes.style.marginTop = '6px';
+  acoes.style.justifyContent = 'flex-end';
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
 
   const emCurso = ocorrenciasEmAndamento.has(ocorrencia.id);
   const btnPagar = criarElemento('button',
@@ -489,7 +552,11 @@ function renderizarCompetencia(ocorrencia) {
     pago ? 'Reverter' : 'Marcar paga');
   btnPagar.type = 'button';
   btnPagar.setAttribute('aria-label',
+<<<<<<< HEAD
     (pago ? 'Reverter pagamento da competência de ' : 'Marcar paga — competência de ') +
+=======
+    (pago ? 'Reverter pagamento da competência de ' : 'Marcar como paga a competência de ') +
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
     dataBR(ocorrencia.due_date));
   if (emCurso) {
     btnPagar.disabled = true;
@@ -499,18 +566,32 @@ function renderizarCompetencia(ocorrencia) {
     if (ocorrenciasEmAndamento.has(ocorrencia.id)) return;
     alternarPagamentoOcorrencia(ocorrencia, !pago);
   });
+<<<<<<< HEAD
   tdAcao.appendChild(btnPagar);
+=======
+  acoes.appendChild(btnPagar);
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
 
   if (!pago) {
     const btnEditar = criarElemento('button', 'botao-fantasma botao-pequeno', 'Editar');
     btnEditar.type = 'button';
     btnEditar.setAttribute('aria-label', 'Editar competência de ' + dataBR(ocorrencia.due_date));
+<<<<<<< HEAD
     btnEditar.addEventListener('click', () => alternarEdicaoCompetencia(tr, ocorrencia));
     tdAcao.appendChild(btnEditar);
   }
 
   tr.appendChild(tdAcao);
   return tr;
+=======
+    btnEditar.addEventListener('click', () => alternarEdicaoCompetencia(li, ocorrencia));
+    acoes.appendChild(btnEditar);
+  }
+
+  direita.appendChild(acoes);
+  li.appendChild(direita);
+  return li;
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
 }
 
 async function alternarPagamentoOcorrencia(ocorrencia, pago) {
@@ -537,18 +618,29 @@ async function alternarPagamentoOcorrencia(ocorrencia, pago) {
 }
 
 /** Formulário inline de edição (apenas competências pendentes). */
+<<<<<<< HEAD
 function alternarEdicaoCompetencia(tr, ocorrencia) {
   const existente = tr.querySelector('.form-edicao-ocorrencia');
+=======
+function alternarEdicaoCompetencia(li, ocorrencia) {
+  const existente = li.querySelector('.form-edicao-ocorrencia');
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
   if (existente) {
     existente.remove();
     return;
   }
+<<<<<<< HEAD
   // O formulário vive dentro da célula de Valor: assim ele acompanha o
   // mesmo cartão/linha nos dois formatos (desktop e celular).
   const celulaValor = tr.querySelector('.celula-valor-competencia');
   if (!celulaValor) return;
 
   const formulario = criarElemento('form', 'form-edicao-ocorrencia');
+=======
+
+  const formulario = criarElemento('form', 'form-edicao-ocorrencia');
+  formulario.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:10px;width:100%';
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
 
   const grupoValor = criarElemento('div', 'campo-filtro');
   grupoValor.appendChild(criarElemento('label', null, 'Valor (R$)'));
@@ -606,7 +698,11 @@ function alternarEdicaoCompetencia(tr, ocorrencia) {
     }
   });
 
+<<<<<<< HEAD
   celulaValor.appendChild(formulario);
+=======
+  li.appendChild(formulario);
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
   inputValor.focus();
 }
 
@@ -973,12 +1069,17 @@ function registrarEventos() {
       }
     }
 
+<<<<<<< HEAD
     // Agenda e competências vêm de consultas independentes: buscar em paralelo
     // encurta a espera até a tela ficar completa.
     await Promise.all([
       carregarParcelas(),
       carregarCompetenciasMes()
     ]);
+=======
+    await carregarParcelas();
+    await carregarCompetenciasMes();
+>>>>>>> e6fa0e4e86dbf642fabb1a2ac7c00d54b55d0f1f
   } catch (erro) {
     const traduzido = normalizarErro(erro);
     acaoRecuperacao = 'repetir';
