@@ -388,6 +388,12 @@ strong { font-weight: var(--peso-semibold); }
   background: var(--superficie-alta);
   text-decoration: none;
 }
+/* Botão-fantasma usado como alternador (ex.: "Todos os meses"). */
+.botao-fantasma[aria-pressed="true"] {
+  color: var(--destaque-texto);
+  background: var(--destaque-suave);
+  border-color: color-mix(in srgb, var(--destaque) 35%, transparent);
+}
 .botao-pequeno { min-height: 36px; padding: 7px 11px; font-size: .77rem; border-radius: 9px; }
 .botao:disabled,
 .botao-secundario:disabled,
@@ -620,6 +626,36 @@ strong { font-weight: var(--peso-semibold); }
 }
 .painel-acoes { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .painel-corpo { min-width: 0; padding: 0 20px 20px; }
+
+/* Alternador compacto (Mês atual × Total) usado no cabeçalho dos painéis. */
+.alternador-mini {
+  display: inline-flex;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-completo);
+  background: var(--fundo-alto);
+}
+.alternador-mini button {
+  border: 0;
+  background: transparent;
+  color: var(--texto-suave);
+  font: inherit;
+  font-size: .72rem;
+  font-weight: var(--peso-semibold);
+  padding: 5px 10px;
+  cursor: pointer;
+  transition: background var(--transicao-rapida), color var(--transicao-rapida);
+}
+.alternador-mini button + button { border-left: 1px solid var(--borda); }
+.alternador-mini button:hover { color: var(--destaque-texto); background: var(--destaque-suave); }
+.alternador-mini button.ativo,
+.alternador-mini button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--destaque);
+}
+:root[data-theme="escuro"] .alternador-mini button.ativo,
+:root[data-theme="escuro"] .alternador-mini button[aria-pressed="true"] { color: #06251c; }
 
 .grade-cartoes {
   display: grid;

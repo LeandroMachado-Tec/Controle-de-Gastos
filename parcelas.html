@@ -225,6 +225,35 @@
           </div>
         </div>
       </section>
+
+      <!-- ===================== COMPETÊNCIAS DE DÍVIDAS (MÊS ATUAL) ===================== -->
+      <!-- As competências saíram da tela de Dívidas e passam a ser pagas aqui.
+           Só entram dívidas com valor real (> 0) ou com gasto vinculado;
+           a lista é SEMPRE limitada ao mês atual. -->
+      <section class="cartao-painel" id="secao-competencias" aria-labelledby="titulo-competencias">
+        <div class="painel-cabecalho">
+          <h2 class="painel-titulo" id="titulo-competencias">Competências de dívidas</h2>
+          <span class="painel-acoes texto-suave" id="resumo-competencias" aria-live="polite"></span>
+        </div>
+        <div class="painel-corpo">
+          <p class="subtitulo-pagina" id="periodo-competencias">Somente o mês atual.</p>
+
+          <ul class="lista-lancamentos" id="lista-competencias">
+            <li class="carregando-painel" role="status" aria-label="Carregando competências de dívidas">
+              <span class="esqueleto-linha" style="width:85%"></span>
+              <span class="esqueleto-linha" style="width:60%"></span>
+            </li>
+          </ul>
+
+          <div id="estado-vazio-competencias" class="estado-vazio" hidden>
+            <span class="icone-estado" aria-hidden="true"></span>
+            <p class="titulo-estado">Nenhuma competência de dívida neste mês</p>
+            <p id="dica-vazio-competencias">
+              Dívidas sem valor e sem gasto vinculado não aparecem aqui.
+            </p>
+          </div>
+        </div>
+      </section>
     </main>
 
     <!-- ===================== NAVEGAÇÃO INFERIOR (celular) ===================== -->

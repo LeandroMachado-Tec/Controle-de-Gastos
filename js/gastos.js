@@ -53,7 +53,8 @@ import {
   FORMAS_PAGAMENTO,
   FORMAS_PAGAMENTO_AVISTA,
   vencimentoFaturaCartao,
-  recursos
+  recursos,
+  ultimoDiaDoMes
 } from './api.js';
 
 import { formatarMoeda } from './charts.js';
@@ -75,11 +76,14 @@ const el = {
   btnTentar: $('btn-tentar-novamente'),
   busca: $('campo-busca'),
   filtroSituacao: $('filtro-situacao'),
+  filtroMes: $('filtro-mes-gastos'),
+  btnTodosMeses: $('btn-todos-meses'),
   filtroOrdem: $('filtro-ordem'),
   btnNovo: $('btn-novo-gasto'),
   corpo: $('corpo-gastos'),
   contador: $('contador-gastos'),
   estadoVazio: $('estado-vazio-gastos'),
+  dicaVazio: $('estado-vazio-gastos-dica'),
   modalGasto: $('modal-gasto'),
   tituloModal: $('titulo-modal-gasto'),
   btnFechar: $('btn-fechar-gasto'),
@@ -112,7 +116,14 @@ const el = {
 /* -----------------------------------------------------------------------------
  * Estado
  * --------------------------------------------------------------------------- */
-const filtros = { busca: '', situacao: '', ordem: 'purchase_date', direcao: 'desc' };
+const filtros = {
+  busca: '',
+  situacao: '',
+  ordem: 'purchase_date',
+  direcao: 'desc',
+  mes: '',            // 'YYYY-MM' — padrão: mês atual
+  todosMeses: false   // true = sem recorte de mês
+};
 let numeroRequisicao = 0;         // descarta listagens antigas (busca acelerada)
 let dividasCache = [];
 let editandoId = null;            // null = criar; uuid = editar
@@ -135,6 +146,30 @@ function dataBR(iso) {
 function hojeISO() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Rótulo curto 'MM/AAAA' de um valor 'YYYY-MM'. */
+function rotuloMes(valor) {
+  if (!/^\d{4}-\d{2}$/.test(String(valor || ''))) return 'todos os meses';
+  const [ano, mes] = valor.split('-');
+  return `${mes}/${ano}`;
+}
+
+/**
+ * Janela de datas de um mês 'YYYY-MM' (1º ao último dia), usada no filtro
+ * por purchase_date. Devolve null quando o valor é inválido/ausente —
+ * nesse caso a listagem não aplica recorte de mês.
+ */
+function periodoDoMes(valor) {
+  if (!/^\d{4}-\d{2}$/.test(String(valor || ''))) return { de: null, ate: null };
+  const ano = Number(valor.slice(0, 4));
+  const mes = Number(valor.slice(5, 7));
+  if (!ano || !mes || mes < 1 || mes > 12) return { de: null, ate: null };
+  const ultimo = ultimoDiaDoMes(ano, mes);
+  return {
+    de: `${ano}-${String(mes).padStart(2, '0')}-01`,
+    ate: `${ano}-${String(mes).padStart(2, '0')}-${String(ultimo).padStart(2, '0')}`
+  };
 }
 
 /** Rótulo curto da forma de pagamento (coluna da listagem). */
@@ -373,21 +408,28 @@ async function carregarGastos() {
   el.erroGlobal.hidden = true;
 
   try {
+    const periodo = filtros.todosMeses ? { de: null, ate: null } : periodoDoMes(filtros.mes);
     const linhas = await gastos.listar({
       busca: filtros.busca,
       status: filtros.situacao,
       ordem: filtros.ordem,
       direcao: filtros.direcao,
+      de: periodo.de,
+      ate: periodo.ate,
       limite: 200
     });
 
     if (token !== numeroRequisicao) return; // resposta de busca antiga
 
     el.corpo.innerHTML = '';
-    el.contador.textContent = `${linhas.length} gasto(s)`;
+    el.contador.textContent =
+      `${linhas.length} gasto(s) · ${filtros.todosMeses ? 'todos os meses' : rotuloMes(filtros.mes)}`;
 
     if (!linhas.length) {
       el.estadoVazio.hidden = false;
+      el.dicaVazio.textContent = filtros.todosMeses
+        ? 'Nenhum gasto cadastrado ainda. Use o botão “Novo gasto”.'
+        : `Nenhum gasto com compra em ${rotuloMes(filtros.mes)}. Ajuste o mês ou use “Todos os meses”.`;
       return;
     }
     el.estadoVazio.hidden = true;
@@ -773,6 +815,27 @@ function registrarEventos() {
     filtros.situacao = el.filtroSituacao.value;
     carregarGastos();
   });
+
+  // Filtro por mês da compra: padrão = mês atual; "Todos" remove o recorte.
+  el.filtroMes.addEventListener('change', () => {
+    filtros.mes = el.filtroMes.value;
+    filtros.todosMeses = !filtros.mes;
+    el.btnTodosMeses.setAttribute('aria-pressed', String(filtros.todosMeses));
+    carregarGastos();
+  });
+
+  el.btnTodosMeses.addEventListener('click', () => {
+    filtros.todosMeses = !filtros.todosMeses;
+    el.btnTodosMeses.setAttribute('aria-pressed', String(filtros.todosMeses));
+    if (filtros.todosMeses) {
+      el.filtroMes.value = '';
+    } else {
+      filtros.mes = filtros.mes || hojeISO().slice(0, 7);
+      el.filtroMes.value = filtros.mes;
+    }
+    carregarGastos();
+  });
+
   el.filtroOrdem.addEventListener('change', () => {
     const [ordem, direcao] = el.filtroOrdem.value.split(':');
     filtros.ordem = ordem;
@@ -843,6 +906,12 @@ function registrarEventos() {
 
     dividasCache = await dividas.listar();
     popularSelectDividas('');
+
+    // Padrão da tela: somente gastos comprados no mês atual.
+    filtros.mes = hojeISO().slice(0, 7);
+    filtros.todosMeses = false;
+    el.filtroMes.value = filtros.mes;
+    el.btnTodosMeses.setAttribute('aria-pressed', 'false');
 
     await carregarGastos();
   } catch (erro) {

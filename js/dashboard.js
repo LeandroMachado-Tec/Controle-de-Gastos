@@ -46,6 +46,8 @@ import {
   formatarMoeda
 } from './charts.js';
 
+import { dashboard as painelDados } from './api.js';
+
 /* -----------------------------------------------------------------------------
  * Referências de elementos (IDs conferidos em dashboard.html)
  * --------------------------------------------------------------------------- */
@@ -71,6 +73,8 @@ const el = {
   chips: $('chips-filtros'),
   graficoMensal: $('grafico-mensal'),
   graficoDonut: $('grafico-donut'),
+  btnDonutMes: $('btn-donut-mes'),
+  btnDonutTotal: $('btn-donut-total'),
   graficoCategorias: $('grafico-categorias'),
   graficoEmpresas: $('grafico-empresas'),
   listaVencimentos: $('lista-vencimentos'),
@@ -86,6 +90,9 @@ let numeroRequisicao = 0;       // descarta respostas antigas de filtros superad
 let ultimosTotais = null;       // cache pára re-render dos gráficos na troca de tema
 let acaoRecuperacao = 'repetir';// 'repetir' | 'login' (botão do estado de erro)
 let categoriasCache = null;     // cache da consulta a public.categories (1 chamada)
+let escopoDonut = 'mes';        // 'mes' (período filtrado) | 'total' (todos os períodos)
+let totalPagoPendenteCache = null; // { paid, pending } — agregado global (1 consulta)
+let carregandoTotalPagoPendente = false;
 const CHAVE_TEMA = 'theme';     // preferência de UI (nunca dado financeiro)
 
 const filtros = {
@@ -448,16 +455,7 @@ function renderizarGraficos(totais) {
     ariaLabel: 'Gráfico de gastos pagos e pendentes por mês nos últimos 12 meses'
   }));
 
-  const pagoPend = totais.paid_vs_pending || {};
-  definirGrafico(el.graficoDonut, graficoDonut([
-    { rotulo: 'Pago', valor: Number(pagoPend.paid) || 0, cor: cores.corPago },
-    { rotulo: 'Pendente', valor: Number(pagoPend.pending) || 0, cor: cores.corPendente }
-  ], {
-    ...cores,
-    altura: 220,
-    largura: larguraUtil(el.graficoDonut),
-    ariaLabel: 'Gráfico de valores pagos e pendentes no período'
-  }));
+  renderizarDonut(totais);
 
   const categorias = (totais.by_category || []).map((c) => ({
     rotulo: c.category,
@@ -482,6 +480,95 @@ function renderizarGraficos(totais) {
     largura: larguraRanking(el.graficoEmpresas),
     ariaLabel: 'Gráfico de gastos por empresa ou estabelecimento no período'
   }));
+}
+
+/**
+ * Gráfico Pago × Pendente no escopo escolhido:
+ *   • 'mes'   → pagos e pendentes DO PERÍODO/filtros atuais (padrão), usando
+ *               os mesmos totais dos indicadores (payments.total_paid_period
+ *               e pending.total_pending_period);
+ *   • 'total' → agregado de todas as parcelas e competências do usuário.
+ * O total é carregado uma única vez e reaproveitado (troca de tema,
+ * redimensionamento e re-render dos outros gráficos não refazem a consulta).
+ */
+function renderizarDonut(totais) {
+  // Enquanto o agregado "Total" não chegou, não desenha um donut enganoso
+  // com zeros: mantém o esqueleto (ou o estado de erro já exibido).
+  if (escopoDonut === 'total' && !totalPagoPendenteCache) {
+    if (carregandoTotalPagoPendente) el.graficoDonut.innerHTML = ESQUELETO_GRAFICO;
+    return;
+  }
+
+  const cores = coresDosGraficos();
+  const pagoPend = escopoDonut === 'total'
+    ? totalPagoPendenteCache
+    : {
+        // paid_vs_pending é global; para o recorte do período usamos os
+        // totais por período que o próprio dashboard_totals devolve.
+        paid: Number(totais && totais.payments && totais.payments.total_paid_period) || 0,
+        pending: Number(totais && totais.pending && totais.pending.total_pending_period) || 0
+      };
+
+  definirGrafico(el.graficoDonut, graficoDonut([
+    { rotulo: 'Pago', valor: Number(pagoPend.paid) || 0, cor: cores.corPago },
+    { rotulo: 'Pendente', valor: Number(pagoPend.pending) || 0, cor: cores.corPendente }
+  ], {
+    ...cores,
+    altura: 220,
+    largura: larguraUtil(el.graficoDonut),
+    ariaLabel: escopoDonut === 'total'
+      ? 'Gráfico de valores pagos e pendentes em todos os períodos'
+      : 'Gráfico de valores pagos e pendentes no período'
+  }));
+}
+
+function atualizarBotoesEscopo() {
+  const total = escopoDonut === 'total';
+  if (el.btnDonutMes) {
+    el.btnDonutMes.classList.toggle('ativo', !total);
+    el.btnDonutMes.setAttribute('aria-pressed', String(!total));
+  }
+  if (el.btnDonutTotal) {
+    el.btnDonutTotal.classList.toggle('ativo', total);
+    el.btnDonutTotal.setAttribute('aria-pressed', String(total));
+  }
+}
+
+function mostrarErroDonut(mensagem) {
+  el.graficoDonut.innerHTML = '';
+  const vazio = criarElemento('div', 'estado-vazio');
+  vazio.setAttribute('role', 'alert');
+  const icone = criarElemento('span', 'icone-estado');
+  icone.setAttribute('aria-hidden', 'true');
+  vazio.appendChild(icone);
+  vazio.appendChild(criarElemento('p', 'titulo-estado',
+    mensagem || 'Não foi possível carregar o total.'));
+  el.graficoDonut.appendChild(vazio);
+}
+
+async function selecionarEscopoDonut(escopo) {
+  if (escopo !== 'mes' && escopo !== 'total') return;
+  if (escopo === 'total' && carregandoTotalPagoPendente) return;
+  if (escopo === escopoDonut && (escopo !== 'total' || totalPagoPendenteCache)) return;
+
+  escopoDonut = escopo;
+  atualizarBotoesEscopo();
+
+  if (escopo === 'total' && !totalPagoPendenteCache && !carregandoTotalPagoPendente) {
+    carregandoTotalPagoPendente = true;
+    el.graficoDonut.innerHTML = ESQUELETO_GRAFICO;
+    try {
+      totalPagoPendenteCache = await painelDados.pagoPendenteTotal();
+    } catch (erro) {
+      carregandoTotalPagoPendente = false;
+      mostrarErroDonut(normalizarErro(erro).message);
+      return;
+    }
+    carregandoTotalPagoPendente = false;
+  }
+
+  if (ultimosTotais) renderizarDonut(ultimosTotais);
+  else if (escopo === 'mes') el.graficoDonut.innerHTML = ESQUELETO_GRAFICO;
 }
 
 /* Re-desenha os gráficos quando a largura real do contêiner muda
@@ -681,6 +768,9 @@ function registrarEventos() {
     carregarPainel();
   });
 
+  el.btnDonutMes.addEventListener('click', () => selecionarEscopoDonut('mes'));
+  el.btnDonutTotal.addEventListener('click', () => selecionarEscopoDonut('total'));
+
   el.btnTema.addEventListener('click', () => {
     aplicarTema(temaEfetivo() === 'escuro' ? 'claro' : 'escuro');
   });
@@ -711,6 +801,7 @@ function registrarEventos() {
     adicionarLinkAdmin(conta.perfil);
     habilitarControles();
     atualizarBotaoTema();
+    atualizarBotoesEscopo();
     registrarEventos();
     instalarObservadorDeLargura();
     observarTemaDoSistema();

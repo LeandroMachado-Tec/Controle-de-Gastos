@@ -336,39 +336,6 @@
     </div>
   </div>
 
-  <!-- ===================== MODAL: COMPETÊNCIAS DA DÍVIDA ===================== -->
-  <div class="modal-fundo" id="modal-ocorrencias" role="dialog" aria-modal="true"
-       aria-labelledby="titulo-ocorrencias" hidden>
-    <div class="modal">
-      <div class="modal-cabecalho">
-        <h2 class="painel-titulo" id="titulo-ocorrencias">Competências</h2>
-        <button type="button" class="botao-icone" id="btn-fechar-ocorrencias"
-                aria-label="Fechar">
-          <span class="icone icone-fechar" aria-hidden="true"></span>
-        </button>
-      </div>
-
-      <p id="info-divida-ocorrencias" class="item-secundario"></p>
-      <p id="mensagem-ocorrencias" class="mensagem" role="alert" hidden></p>
-
-      <div class="modal-acoes" style="justify-content:flex-start">
-        <button type="button" class="botao-secundario botao-pequeno" id="btn-gerar-competencias"
-                disabled data-aguardando="js/dividas.js"
-                title="Gera as competências futuras que ainda não existem">
-          Gerar próximas competências
-        </button>
-      </div>
-
-      <ul class="lista-lancamentos" id="lista-ocorrencias"
-          style="margin-top:var(--esp-3); max-height:50dvh; overflow:auto">
-        <li class="carregando-painel" role="status" aria-label="Carregando competências">
-          <span class="esqueleto-linha" style="width:85%"></span>
-          <span class="esqueleto-linha" style="width:60%"></span>
-        </li>
-      </ul>
-    </div>
-  </div>
-
   <!-- ===================== MODAL: CONFIRMAR EXCLUSÃO ===================== -->
   <div class="modal-fundo" id="modal-excluir-divida" role="dialog" aria-modal="true"
        aria-labelledby="titulo-modal-excluir-divida" hidden>
