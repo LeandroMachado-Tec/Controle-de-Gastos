@@ -332,6 +332,9 @@ export const gastos = {
       if (opcoes.status && ['paid', 'partial', 'pending'].includes(opcoes.status)) {
         consulta = consulta.eq('overall_status', opcoes.status);
       }
+      // Filtro por mês da compra (v_expense_summary.purchase_date).
+      if (opcoes.de) consulta = consulta.gte('purchase_date', opcoes.de);
+      if (opcoes.ate) consulta = consulta.lte('purchase_date', opcoes.ate);
 
       const campo = CAMPOS_ORDENACAO.has(opcoes.ordem) ? opcoes.ordem : 'purchase_date';
       const direcao = opcoes.direcao === 'asc' ? 'asc' : 'desc';
@@ -508,6 +511,34 @@ export const parcelas = {
   },
 
   /**
+   * Competências de dívida (v_agenda kind='debt_occurrence') numa janela de
+   * vencimento. Usado pela tela de Parcelas — sempre limitado a um período.
+   * @param {object} opcoes { de, ate, limite }
+   */
+  async listarCompetencias(opcoes = {}) {
+    try {
+      const client = await obterCliente();
+      let consulta = client
+        .from('v_agenda')
+        .select('id, kind, due_date, status, amount, paid_at, title, subtitle, category_name, debt_id, reference_period, occurrence_id')
+        .eq('kind', 'debt_occurrence');
+
+      if (opcoes.de) consulta = consulta.gte('due_date', opcoes.de);
+      if (opcoes.ate) consulta = consulta.lte('due_date', opcoes.ate);
+
+      consulta = consulta.order('due_date', { ascending: true });
+      const limite = Math.min(Math.max(Number(opcoes.limite) || 300, 1), 300);
+      consulta = consulta.limit(limite);
+
+      const { data, error } = await consulta;
+      if (error) throw normalizarErro(error);
+      return data || [];
+    } catch (erro) {
+      throw erro instanceof Error && erro.name === 'ErroApp' ? erro : normalizarErro(erro);
+    }
+  },
+
+  /**
    * Marca UMA parcela como paga/pendente — RPC afeta somente essa linha
    * (nenhuma outra parcela é alterada).
    * @returns jsonb com totais atualizados da compra (para feedback imediato)
@@ -516,6 +547,29 @@ export const parcelas = {
     if (!ehUuid(parcelaId)) throw normalizarErro(new Error('Parcela inválida.'));
     if (typeof pago !== 'boolean') throw normalizarErro(new Error('Situação inválida.'));
     return callRpc('set_installment_paid', { p_id: parcelaId, p_paid: pago });
+  },
+
+  /**
+   * Marca UMA competência de dívida como paga/pendente (RPC do banco).
+   * Mesma RPC usada anteriormente na tela de Dívidas.
+   */
+  async definirPagamentoOcorrencia(ocorrenciaId, pago) {
+    if (!ehUuid(ocorrenciaId)) throw normalizarErro(new Error('Competência inválida.'));
+    if (typeof pago !== 'boolean') throw normalizarErro(new Error('Situação inválida.'));
+    return callRpc('set_occurrence_paid', { p_id: ocorrenciaId, p_paid: pago });
+  },
+
+  /**
+   * Atualiza valor e/ou vencimento de uma competência pendente
+   * (RPC update_occurrence: p_id, p_amount, p_due_date).
+   */
+  async atualizarOcorrencia(ocorrenciaId, dados = {}) {
+    if (!ehUuid(ocorrenciaId)) throw normalizarErro(new Error('Competência inválida.'));
+    return callRpc('update_occurrence', {
+      p_id: ocorrenciaId,
+      p_amount: dados.amount ?? null,
+      p_due_date: dados.due_date ?? null
+    });
   }
 };
 
@@ -617,6 +671,65 @@ export const dividas = {
       { p_debt_id: id, p_until: ate }
     );
     return dados;
+  },
+
+  /**
+   * IDs das dívidas que têm valor real OU gasto vinculado.
+   * Regra da tela de Parcelas: competências de dívida sem valor e sem gasto
+   * não aparecem. Ao cadastrar valor (amount) ou vincular um gasto, a dívida
+   * entra no conjunto e as competências passam a ser exibidas; ao remover o
+   * valor e excluir os gastos, ela sai e as competências somem.
+   * @returns {Promise<Set<string>>}
+   */
+  async idsComValor() {
+    const client = await obterCliente();
+    const { data, error } = await client
+      .from('v_debt_summary')
+      .select('debt_id, amount, expenses_count, expenses_total');
+    if (error) throw normalizarErro(error);
+    return new Set(
+      (data || [])
+        .filter((linha) =>
+          (Number(linha.amount) || 0) > 0 ||
+          (Number(linha.expenses_count) || 0) > 0 ||
+          (Number(linha.expenses_total) || 0) > 0)
+        .map((linha) => linha.debt_id)
+    );
+  }
+};
+
+/* -----------------------------------------------------------------------------
+ * PAINEL — agregados globais (independentes do período/filtros)
+ * --------------------------------------------------------------------------- */
+export const dashboard = {
+  /**
+   * Total pago × pendente considerando TODAS as parcelas e competências do
+   * usuário (sem recorte de período e sem os filtros da tela).
+   *
+   * A RPC dashboard_totals devolve esse agregado em `paid_vs_pending`
+   * (soma de parcelas + competências, ignorando o período). Uma única
+   * chamada substitui a leitura paginada de v_agenda — que baixava até
+   * 1000 linhas por página só para somar no cliente.
+   * @returns {Promise<{paid: number, pending: number}>}
+   */
+  async pagoPendenteTotal() {
+    try {
+      const totais = await callRpc('dashboard_totals', {
+        p_from: null,
+        p_to: null,
+        p_category_id: null,
+        p_debt_id: null,
+        p_status: null,
+        p_company: null
+      });
+      const agregado = (totais && totais.paid_vs_pending) || {};
+      return {
+        paid: Number(agregado.paid) || 0,
+        pending: Number(agregado.pending) || 0
+      };
+    } catch (erro) {
+      throw erro instanceof Error && erro.name === 'ErroApp' ? erro : normalizarErro(erro);
+    }
   }
 };
 
@@ -640,7 +753,7 @@ export const categorias = {
 };
 
 export default {
-  gastos, parcelas, dividas, categorias, recursos,
+  gastos, parcelas, dividas, dashboard, categorias, recursos,
   FORMAS_PAGAMENTO, FORMAS_PAGAMENTO_AVISTA,
   paraCentavos, centavosParaNumero, preverParcelas, gerarChaveIdempotencia,
   dividirEmCentavos, somarMesesComAncora, ultimoDiaDoMes,

@@ -261,18 +261,21 @@ function renderizarGrade(mapa, hoje) {
 
     const celula = criarElemento('button', 'cal-celula');
     celula.type = 'button';
-    celula.setAttribute('role', 'gridcell');
     if (chave === hoje) celula.classList.add('hoje');
     if (chave === diaSelecionado) celula.classList.add('selecionado');
 
     const resumo = resumoDoDia(itens, hoje);
-    celula.setAttribute('aria-label',
-      `${dia} de ${NOMES_MESES[mes - 1]}: ${resumo.descricaoCurta || 'sem vencimentos'}`);
+    const rotuloCelula = resumo.descricaoCurta || 'sem vencimentos';
+    // O nome acessível repete o texto visível da célula (regra "Label in
+    // Name"); o mês e o resumo completo vão no title (tooltip).
+    celula.setAttribute('aria-label', `${dia} ${rotuloCelula}`);
+    celula.title = `${dia} de ${NOMES_MESES[mes - 1]}: ${rotuloCelula}`;
 
     celula.appendChild(criarElemento('span', 'cal-numero', String(dia)));
 
     if (itens.length) {
       const marcadores = criarElemento('div', 'cal-marcadores');
+      marcadores.setAttribute('aria-hidden', 'true'); // a descrição já está no aria-label
       itens.slice(0, 4).forEach((item) => {
         const estado = estadoDoItem(item, hoje);
         const ponto = criarElemento('span', `cal-ponto ${estado.chave}`);
@@ -280,10 +283,19 @@ function renderizarGrade(mapa, hoje) {
         marcadores.appendChild(ponto);
       });
       if (itens.length > 4) {
-        marcadores.appendChild(criarElemento('span', 'cal-total-dia', `+${itens.length - 4}`));
+        // O "+N" é desenhado por CSS (content): o texto da célula continua
+        // igual ao nome acessível do botão.
+        const extra = criarElemento('span', 'cal-total-dia mais');
+        extra.dataset.mais = String(itens.length - 4);
+        marcadores.appendChild(extra);
       }
       celula.appendChild(marcadores);
-      celula.appendChild(criarElemento('span', 'cal-total-dia', resumo.descricaoCurta));
+      // Espaço entre o número e o total: mantém o texto visível legível como
+      // nome acessível ("5 1 vencida(s) …" em vez de "51 vencida(s) …").
+      celula.appendChild(document.createTextNode(' '));
+      const total = criarElemento('span', 'cal-total-dia', resumo.descricaoCurta);
+      total.setAttribute('aria-hidden', 'true');
+      celula.appendChild(total);
     }
 
     celula.addEventListener('click', () => selecionarDia(chave, hoje));
